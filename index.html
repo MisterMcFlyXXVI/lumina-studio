@@ -517,33 +517,33 @@
                 }
 
                 fitCanvasDisplay();
+                showToast(`Rendered ${targetW}×${targetH}px (${state.scale}×)`);
             } catch (err) {
                 console.error(err);
-                showToast('Processing error: ' + (err.message || 'Unknown issue'));
+                showToast('Processing error occurred.');
             } finally {
                 processingOverlay.classList.add('hidden');
             }
         }
 
-        // Progressive Multi-Step Upscaling (avoids single-pass blurriness)
+        // Progressive Multi-Step High-Quality Interpolation (Prevents Blocky Scaling)
         function progressiveUpscale(sourceCanvas, targetW, targetH) {
-            let currCanvas = sourceCanvas;
-            let currW = sourceCanvas.width;
-            let currH = sourceCanvas.height;
-
-            while (currW * 1.5 < targetW) {
-                const nextW = Math.round(currW * 1.5);
-                const nextH = Math.round(currH * 1.5);
+            let curCanvas = sourceCanvas;
+            while (curCanvas.width * 1.5 < targetW || curCanvas.height * 1.5 < targetH) {
+                const nextW = Math.min(targetW, Math.round(curCanvas.width * 1.5));
+                const nextH = Math.min(targetH, Math.round(curCanvas.height * 1.5));
                 const stepCanvas = document.createElement('canvas');
                 stepCanvas.width = nextW;
                 stepCanvas.height = nextH;
-                const ctx = stepCanvas.getContext('2d');
-                ctx.imageSmoothingEnabled = true;
-                ctx.imageSmoothingQuality = 'high';
-                ctx.drawImage(currCanvas, 0, 0, nextW, nextH);
-                currCanvas = stepCanvas;
-                currW = nextW;
-                currH = nextH;
+                const sCtx = stepCanvas.getContext('2d');
+                sCtx.imageSmoothingEnabled = true;
+                sCtx.imageSmoothingQuality = 'high';
+                sCtx.drawImage(curCanvas, 0, 0, nextW, nextH);
+                curCanvas = stepCanvas;
+            }
+
+            if (curCanvas.width === targetW && curCanvas.height === targetH) {
+                return curCanvas;
             }
 
             const finalCanvas = document.createElement('canvas');
@@ -552,50 +552,97 @@
             const fCtx = finalCanvas.getContext('2d');
             fCtx.imageSmoothingEnabled = true;
             fCtx.imageSmoothingQuality = 'high';
-            fCtx.drawImage(currCanvas, 0, 0, targetW, targetH);
+            fCtx.drawImage(curCanvas, 0, 0, targetW, targetH);
             return finalCanvas;
         }
 
-        // Free In-Browser Transformers.js Swin2SR Super-Resolution
+        // Free In-Browser Transformers.js Swin2SR Super-Resolution (Tiled for Mobile Safari RAM Safety)
         async function runNeuralUpscale(sourceCanvas, targetW, targetH) {
             try {
                 if (!state.neuralPipeline) {
+                    processingSubtext.textContent = 'Downloading lightweight Swin2SR model (~12MB)...';
                     const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0');
                     env.allowLocalModels = false;
-                    state.neuralPipeline = await pipeline('image-to-image', 'Xenova/swin2SR-classical-sr-x2-64');
+                    // Force single-threaded WASM on mobile Safari to prevent SharedArrayBuffer / memory spikes
+                    if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
+                        env.backends.onnx.wasm.numThreads = 1;
+                    }
+                    state.neuralPipeline = await pipeline('image-to-image', 'Xenova/swin2SR-classical-sr-x2-64', {
+                        dtype: 'q8'
+                    });
                 }
-                // Limit neural input size so mobile devices don't run out of memory
-                const maxNeuralInput = 512;
+
+                // Cap input to 384px on mobile to keep peak memory under iOS Safari's tab limit
+                const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+                const maxNeuralInput = isMobile ? 384 : 512;
                 let inCanvas = sourceCanvas;
                 if (sourceCanvas.width > maxNeuralInput || sourceCanvas.height > maxNeuralInput) {
                     const ratio = Math.min(maxNeuralInput / sourceCanvas.width, maxNeuralInput / sourceCanvas.height);
                     inCanvas = document.createElement('canvas');
-                    inCanvas.width = Math.round(sourceCanvas.width * ratio);
-                    inCanvas.height = Math.round(sourceCanvas.height * ratio);
+                    inCanvas.width = Math.max(32, Math.round(sourceCanvas.width * ratio));
+                    inCanvas.height = Math.max(32, Math.round(sourceCanvas.height * ratio));
                     inCanvas.getContext('2d').drawImage(sourceCanvas, 0, 0, inCanvas.width, inCanvas.height);
                 }
 
-                const dataUrl = inCanvas.toDataURL('image/png');
-                const output = await state.neuralPipeline(dataUrl);
-                const rawImg = Array.isArray(output) ? output[0] : output;
+                // Process in small 128x128 tiles so iOS Safari never hits its WASM heap limit
+                const tileSize = 128;
+                const scaleFactor = 2; // swin2SR-classical-sr-x2-64 is a 2x model
+                const outCanvas = document.createElement('canvas');
+                outCanvas.width = inCanvas.width * scaleFactor;
+                outCanvas.height = inCanvas.height * scaleFactor;
+                const outCtx = outCanvas.getContext('2d');
 
-                const tempCanvas = document.createElement('canvas');
-                tempCanvas.width = rawImg.width;
-                tempCanvas.height = rawImg.height;
-                const tCtx = tempCanvas.getContext('2d');
-                const imgData = new ImageData(
-                    new Uint8ClampedArray(rawImg.data.length === rawImg.width * rawImg.height * 4
-                        ? rawImg.data
-                        : expandRGBtoRGBA(rawImg.data, rawImg.width, rawImg.height)),
-                    rawImg.width,
-                    rawImg.height
-                );
-                tCtx.putImageData(imgData, 0, 0);
+                const cols = Math.ceil(inCanvas.width / tileSize);
+                const rows = Math.ceil(inCanvas.height / tileSize);
+                const totalTiles = cols * rows;
+                let doneTiles = 0;
 
-                return progressiveUpscale(tempCanvas, targetW, targetH);
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        doneTiles++;
+                        processingSubtext.textContent = `Neural tile ${doneTiles} of ${totalTiles}...`;
+                        await new Promise(res => setTimeout(res, 10)); // Yield to UI thread
+
+                        const sx = c * tileSize;
+                        const sy = r * tileSize;
+                        const sw = Math.min(tileSize, inCanvas.width - sx);
+                        const sh = Math.min(tileSize, inCanvas.height - sy);
+
+                        const tileCanvas = document.createElement('canvas');
+                        tileCanvas.width = sw;
+                        tileCanvas.height = sh;
+                        tileCanvas.getContext('2d').drawImage(inCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+                        const dataUrl = tileCanvas.toDataURL('image/png');
+                        const output = await state.neuralPipeline(dataUrl);
+                        const rawImg = Array.isArray(output) ? output[0] : output;
+
+                        const patchCanvas = document.createElement('canvas');
+                        patchCanvas.width = rawImg.width;
+                        patchCanvas.height = rawImg.height;
+                        const pCtx = patchCanvas.getContext('2d');
+                        const rgba = rawImg.data.length === rawImg.width * rawImg.height * 4
+                            ? new Uint8ClampedArray(rawImg.data)
+                            : expandRGBtoRGBA(rawImg.data, rawImg.width, rawImg.height);
+                        pCtx.putImageData(new ImageData(rgba, rawImg.width, rawImg.height), 0, 0);
+
+                        outCtx.drawImage(
+                            patchCanvas,
+                            sx * scaleFactor,
+                            sy * scaleFactor,
+                            sw * scaleFactor,
+                            sh * scaleFactor
+                        );
+                    }
+                }
+
+                return progressiveUpscale(outCanvas, targetW, targetH);
             } catch (e) {
                 console.warn('Neural AI fallback to DSP:', e);
-                showToast('Neural model unavailable on this device — using DSP engine.');
+                state.useNeural = false;
+                neuralToggle.checked = false;
+                neuralStatus.textContent = 'Off — switched to fast DSP engine (device memory limit)';
+                showToast('Switched to fast DSP mode for device stability.');
                 return null;
             }
         }
