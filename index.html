@@ -1,21 +1,35 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Lumina AI — Photo Upscaler & Quality Restoration</title>
+    <title>Lumina Studio — AI Photo Upscaler & Denoiser</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <style>
-        body {
-            font-family: 'Inter', sans-serif;
-            background-color: #090d16;
-            color: #f8fafc;
-            overscroll-behavior: none;
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        surface: {
+                            950: '#07090e',
+                            900: '#0d111a',
+                            850: '#131926',
+                            800: '#1a2234',
+                            700: '#253048'
+                        },
+                        accent: {
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                            glow: '#60a5fa'
+                        }
+                    }
+                }
+            }
         }
-        /* Custom Range Sliders */
+    </script>
+    <style>
+        /* Custom Range Slider Styling */
         input[type="range"] {
             -webkit-appearance: none;
             appearance: none;
@@ -25,7 +39,7 @@
         input[type="range"]::-webkit-slider-runnable-track {
             height: 6px;
             border-radius: 999px;
-            background: #1e293b;
+            background: #253048;
         }
         input[type="range"]::-webkit-slider-thumb {
             -webkit-appearance: none;
@@ -33,59 +47,68 @@
             width: 18px;
             height: 18px;
             border-radius: 50%;
-            background: #38bdf8;
-            border: 2px solid #0f172a;
+            background: #60a5fa;
+            border: 2px solid #ffffff;
             margin-top: -6px;
-            box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
-            transition: transform 0.15s ease;
+            box-shadow: 0 2px 8px rgba(59, 130, 246, 0.55);
+            transition: transform 0.12s ease;
         }
         input[type="range"]::-webkit-slider-thumb:active {
             transform: scale(1.15);
         }
-        /* Checkerboard transparency background */
+
+        /* Checkerboard pattern behind transparent PNGs */
         .checkerboard {
             background-image: 
-                linear-gradient(45deg, #111827 25%, transparent 25%), 
-                linear-gradient(-45deg, #111827 25%, transparent 25%), 
-                linear-gradient(45deg, transparent 75%, #111827 75%), 
-                linear-gradient(-45deg, transparent 75%, #111827 75%);
+                linear-gradient(45deg, #131926 25%, transparent 25%), 
+                linear-gradient(-45deg, #131926 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #131926 75%), 
+                linear-gradient(-45deg, transparent 75%, #131926 75%);
             background-size: 20px 20px;
             background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
         }
+
+        /* Prevent pull-to-refresh or text selection while dragging slider/pan */
+        .no-select {
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
     </style>
 </head>
-<body class="min-h-screen flex flex-col selection:bg-sky-500/30">
+<body class="bg-surface-950 text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-accent-500/30">
 
-    <!-- Hidden File Input -->
+    <!-- Hidden File Input (triggered reliably via <label for="fileInput">) -->
     <input type="file" id="fileInput" accept="image/*" class="hidden">
 
     <!-- Top Navigation Bar -->
-    <header class="sticky top-0 z-30 bg-slate-950/85 backdrop-blur-md border-b border-slate-800/80 px-4 py-3">
-        <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20">
-                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>
+    <header class="sticky top-0 z-30 bg-surface-900/90 backdrop-blur-md border-b border-slate-800/80 px-4 py-3">
+        <div class="max-w-6xl mx-auto flex items-center justify-between gap-3">
+            <!-- Brand -->
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/20 shrink-0">
+                    <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z" />
                     </svg>
                 </div>
-                <div>
-                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-none">Lumina Studio</h1>
-                    <p class="text-[11px] text-slate-400 mt-0.5">AI Super-Resolution & Denoise</p>
+                <div class="truncate">
+                    <h1 class="text-base font-bold tracking-tight text-white leading-tight">Lumina Studio</h1>
+                    <p class="text-[11px] text-slate-400 truncate">Super-Resolution & Denoise</p>
                 </div>
             </div>
 
-            <div class="flex items-center gap-2">
-                <!-- Native Label Trigger for Reliable Mobile/Desktop File Picking -->
-                <label for="fileInput" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 text-xs sm:text-sm font-medium border border-slate-700 transition">
-                    <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+            <!-- Primary Actions -->
+            <div class="flex items-center gap-2 shrink-0">
+                <label for="fileInput" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 active:scale-95 border border-slate-700/80 text-xs font-medium text-slate-200 transition">
+                    <svg class="w-4 h-4 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                     </svg>
                     <span>Upload Photo</span>
                 </label>
 
-                <button id="downloadBtn" disabled class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 disabled:opacity-40 disabled:pointer-events-none active:scale-95 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-sky-500/25 transition">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                <button id="downloadBtn" disabled class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-40 disabled:pointer-events-none active:scale-95 text-xs font-semibold text-white shadow-lg shadow-blue-600/25 transition">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                     </svg>
                     <span>Export HD</span>
                 </button>
@@ -94,204 +117,211 @@
     </header>
 
     <!-- Main Workspace -->
-    <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+    <main class="flex-1 max-w-6xl w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
 
-        <!-- Left / Top: Interactive Preview Stage -->
-        <section class="lg:col-span-8 flex flex-col gap-3">
-            <div id="viewportContainer" class="relative w-full h-[54vh] sm:h-[64vh] lg:h-[72vh] rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden checkerboard select-none shadow-2xl">
+        <!-- Left / Top: Interactive Preview & Split Comparison Viewer -->
+        <section class="lg:col-span-7 xl:col-span-8 flex flex-col gap-3">
+            <div class="relative w-full aspect-[4/3] sm:aspect-[16/11] bg-surface-900 rounded-2xl border border-slate-800/90 overflow-hidden shadow-2xl checkerboard flex items-center justify-center">
 
-                <!-- Empty Upload Dropzone (Native Label so tapping anywhere opens photo picker) -->
-                <label id="emptyState" for="fileInput" class="absolute inset-0 z-20 flex flex-col items-center justify-center p-6 text-center cursor-pointer bg-slate-950/75 hover:bg-slate-900/70 transition group">
-                    <div class="w-16 h-16 rounded-2xl bg-slate-800/90 border border-slate-700 group-hover:border-sky-400/60 group-hover:scale-105 flex items-center justify-center mb-4 shadow-xl transition">
-                        <svg class="w-8 h-8 text-sky-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                <!-- Initial Upload Dropzone (Native <label> ensures mobile tap works 100%) -->
+                <label id="dropzone" for="fileInput" class="cursor-pointer w-full h-full flex flex-col items-center justify-center p-6 text-center hover:bg-surface-850/60 transition group">
+                    <div class="w-16 h-16 rounded-2xl bg-surface-800 border border-slate-700/80 flex items-center justify-center mb-4 group-hover:scale-105 group-hover:border-blue-500/60 transition">
+                        <svg class="w-8 h-8 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
                         </svg>
                     </div>
-                    <h2 class="text-lg sm:text-xl font-semibold text-white">Tap to Upload a Photo</h2>
-                    <p class="text-xs sm:text-sm text-slate-400 max-w-sm mt-1.5">
-                        Supports JPG, PNG, and WebP. Upscale resolution, remove ISO noise, and sharpen blurry details right on your device.
+                    <h2 class="text-base font-semibold text-white mb-1">Tap to Browse or Drop a Photo</h2>
+                    <p class="text-xs text-slate-400 max-w-xs leading-relaxed">
+                        Supports JPG, PNG, and WebP. Upscale up to 3×, remove grain & compression blocks, and recover crisp details.
                     </p>
-                    <span class="mt-5 px-4 py-2 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-medium">
-                        Browse Photo Library or Files
-                    </span>
                 </label>
 
-                <!-- Processing Spinner Overlay -->
-                <div id="processingOverlay" class="hidden absolute inset-0 z-30 bg-slate-950/70 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-4 text-center">
-                    <div class="w-10 h-10 border-4 border-sky-500/30 border-t-sky-400 rounded-full animate-spin"></div>
-                    <p id="processingText" class="text-sm font-medium text-white">Enhancing image details...</p>
-                    <p id="processingSubtext" class="text-xs text-slate-400">Running multi-pass restoration</p>
-                </div>
-
-                <!-- Pan & Zoom Stage -->
-                <div id="zoomStage" class="hidden w-full h-full relative overflow-hidden cursor-grab active:cursor-grabbing touch-none">
-                    <!-- Transform Wrapper for Zoom & Pan -->
-                    <div id="transformLayer" class="absolute inset-0 flex items-center justify-center origin-center will-change-transform">
-                        <div id="canvasStack" class="relative shadow-2xl">
+                <!-- Active Comparison Stage -->
+                <div id="viewerContainer" class="hidden relative w-full h-full overflow-hidden no-select">
+                    <!-- Zoom & Pan Wrapper -->
+                    <div id="zoomStage" class="w-full h-full flex items-center justify-center origin-center cursor-grab active:cursor-grabbing">
+                        <div id="canvasStack" class="relative flex items-center justify-center">
                             <!-- Enhanced Image (Bottom Full Layer) -->
-                            <canvas id="enhancedCanvas" class="block max-w-full max-h-full pointer-events-none"></canvas>
+                            <canvas id="enhancedCanvas" class="block max-w-full max-h-full object-contain pointer-events-none"></canvas>
 
                             <!-- Original Image (Top Clipped Layer) -->
                             <div id="originalClip" class="absolute inset-0 overflow-hidden pointer-events-none" style="clip-path: inset(0 50% 0 0);">
-                                <canvas id="originalCanvas" class="block w-full h-full"></canvas>
+                                <canvas id="originalCanvas" class="block w-full h-full object-contain"></canvas>
                             </div>
                         </div>
                     </div>
 
-                    <!-- Split Comparison Divider Line & Handle -->
-                    <div id="splitLine" class="absolute top-0 bottom-0 w-0.5 bg-white/90 shadow-[0_0_12px_rgba(0,0,0,0.8)] z-10 pointer-events-none" style="left: 50%;">
-                        <div id="splitHandle" class="pointer-events-auto cursor-ew-resize absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-10 h-10 rounded-full bg-slate-950/90 border-2 border-white text-white shadow-xl flex items-center justify-center">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l-3 3 3 3m8-6l3 3-3 3"/>
+                    <!-- Split Divider Line & Handle -->
+                    <div id="splitLine" class="absolute top-0 bottom-0 w-0.5 bg-white/90 shadow-[0_0_12px_rgba(0,0,0,0.8)] pointer-events-none" style="left: 50%;">
+                        <div id="splitHandle" class="pointer-events-auto cursor-ew-resize absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-surface-900/95 border-2 border-white shadow-xl flex items-center justify-center">
+                            <svg class="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l-3 3 3 3m8-6l3 3-3 3" />
                             </svg>
                         </div>
                     </div>
 
-                    <!-- Before / After Corner Badges -->
-                    <div class="absolute top-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-slate-950/75 backdrop-blur-md border border-slate-700/80 text-[11px] font-semibold text-slate-300 pointer-events-none">
+                    <!-- Corner Labels -->
+                    <div class="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-md border border-white/10 text-[11px] font-semibold tracking-wide text-slate-200 pointer-events-none">
                         ORIGINAL
                     </div>
-                    <div class="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-lg bg-sky-950/85 backdrop-blur-md border border-sky-500/40 text-[11px] font-semibold text-sky-300 pointer-events-none">
-                        ENHANCED <span id="badgeScale">2×</span>
+                    <div id="enhancedBadge" class="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-blue-600/80 backdrop-blur-md border border-blue-400/30 text-[11px] font-semibold tracking-wide text-white pointer-events-none">
+                        ENHANCED 2×
                     </div>
 
-                    <!-- Floating Bottom Zoom & Peek Toolbar -->
-                    <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-slate-950/85 backdrop-blur-md border border-slate-700/80 shadow-xl">
-                        <button id="zoomOutBtn" title="Zoom Out" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 transition">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4"/></svg>
+                    <!-- Floating Zoom & Hold-to-Peek Toolbar -->
+                    <div class="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1.5 rounded-xl bg-surface-950/90 backdrop-blur-md border border-slate-700/80 shadow-xl z-20">
+                        <button id="zoomOutBtn" title="Zoom Out" class="p-1.5 rounded-lg hover:bg-surface-800 text-slate-300 transition">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4" /></svg>
                         </button>
-                        <span id="zoomLabel" class="text-xs font-mono font-semibold text-slate-200 min-w-[44px] text-center">100%</span>
-                        <button id="zoomInBtn" title="Zoom In" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 transition">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                        <span id="zoomLabel" class="px-1.5 text-[11px] font-mono font-semibold text-slate-200 min-w-[42px] text-center">100%</span>
+                        <button id="zoomInBtn" title="Zoom In" class="p-1.5 rounded-lg hover:bg-surface-800 text-slate-300 transition">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" /></svg>
                         </button>
                         <div class="w-px h-4 bg-slate-700 mx-0.5"></div>
-                        <button id="zoomFitBtn" class="px-2 py-1 rounded-lg hover:bg-slate-800 text-[11px] font-medium text-slate-300 transition">Fit</button>
-                        <button id="zoom200Btn" class="px-2 py-1 rounded-lg hover:bg-slate-800 text-[11px] font-medium text-slate-300 transition">200%</button>
-                        <button id="zoom400Btn" class="px-2 py-1 rounded-lg hover:bg-slate-800 text-[11px] font-medium text-slate-300 transition">400%</button>
+                        <button id="zoomFitBtn" class="px-2 py-1 rounded-lg hover:bg-surface-800 text-[11px] font-medium text-slate-300 transition">Fit</button>
+                        <button id="zoom200Btn" class="px-2 py-1 rounded-lg hover:bg-surface-800 text-[11px] font-medium text-slate-300 transition">200%</button>
+                        <button id="zoom400Btn" class="px-2 py-1 rounded-lg hover:bg-surface-800 text-[11px] font-medium text-slate-300 transition">400%</button>
                         <div class="w-px h-4 bg-slate-700 mx-0.5"></div>
-                        <button id="peekOriginalBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-sky-600 text-[11px] font-medium text-slate-200 transition select-none">
+                        <button id="peekOriginalBtn" class="px-2 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-[11px] font-medium text-blue-300 transition whitespace-nowrap">
                             Hold Original
                         </button>
                     </div>
                 </div>
+
+                <!-- Processing Overlay -->
+                <div id="processingOverlay" class="hidden absolute inset-0 bg-surface-950/80 backdrop-blur-sm z-30 flex flex-col items-center justify-center p-6 text-center">
+                    <div class="w-11 h-11 rounded-full border-3 border-slate-700 border-t-blue-500 animate-spin mb-3"></div>
+                    <p id="processingTitle" class="text-sm font-semibold text-white">Enhancing Image Quality...</p>
+                    <p id="processingSubtext" class="text-xs text-slate-400 mt-1">Running multi-pass restoration</p>
+                </div>
             </div>
 
-            <!-- Resolution Metadata & Export Format Bar -->
-            <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-900/70 border border-slate-800/80 text-xs text-slate-400">
-                <div class="flex items-center gap-3">
-                    <span>Input: <strong id="origDims" class="text-slate-200 font-mono">—</strong></span>
-                    <span>→</span>
-                    <span>Output: <strong id="outDims" class="text-sky-400 font-mono">—</strong></span>
+            <!-- Resolution & Export Format Status Bar -->
+            <div id="infoBar" class="hidden bg-surface-900 rounded-2xl border border-slate-800/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2 text-xs">
+                    <span class="text-slate-400">Input:</span>
+                    <span id="inputDims" class="font-mono font-semibold text-slate-200">—</span>
+                    <span class="text-slate-500">→</span>
+                    <span class="text-slate-400">Output:</span>
+                    <span id="outputDims" class="font-mono font-semibold text-blue-400">—</span>
                 </div>
-                <div class="flex items-center gap-2.5">
-                    <select id="exportFormat" class="bg-slate-800 border border-slate-700 text-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none">
+
+                <div class="flex items-center gap-3">
+                    <select id="exportFormat" class="bg-surface-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-200 focus:outline-none focus:border-blue-500">
                         <option value="image/png">Max Quality PNG (Lossless)</option>
                         <option value="image/webp">Max Quality WebP (100%)</option>
                         <option value="image/jpeg">Max Quality JPEG (100%)</option>
                     </select>
-                    <label for="fileInput" class="cursor-pointer text-slate-400 hover:text-white underline transition">
+                    <label for="fileInput" class="cursor-pointer text-xs font-medium text-blue-400 hover:text-blue-300 underline underline-offset-2">
                         Replace Image
                     </label>
                 </div>
             </div>
         </section>
 
-        <!-- Right / Bottom: Restoration & Upscale Controls -->
-        <aside class="lg:col-span-4 flex flex-col gap-4">
+        <!-- Right / Bottom: Quality & Restoration Controls -->
+        <aside class="lg:col-span-5 xl:col-span-4 flex flex-col gap-3.5">
 
-            <!-- Upscale Resolution Multiplier -->
-            <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
-                <div class="flex items-center justify-between">
-                    <h3 class="text-sm font-semibold text-white">Super-Resolution Scale</h3>
-                    <span id="scaleBadge" class="text-xs font-mono px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/30">2× HD</span>
+            <!-- Super-Resolution Scale Selector -->
+            <div class="bg-surface-900 rounded-2xl border border-slate-800/90 p-4">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">Super-Resolution Scale</h3>
+                    <span id="scaleBadge" class="px-2 py-0.5 rounded-md bg-blue-500/15 border border-blue-500/30 text-[11px] font-semibold text-blue-400">2× HD</span>
                 </div>
                 <div class="grid grid-cols-3 gap-2">
-                    <button data-scale="1" class="scale-btn py-2.5 rounded-xl text-xs font-semibold border border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-800 transition">1× Clean</button>
-                    <button data-scale="2" class="scale-btn py-2.5 rounded-xl text-xs font-semibold border border-sky-500 bg-sky-500/20 text-sky-300 shadow-sm transition">2× Upscale</button>
-                    <button data-scale="3" class="scale-btn py-2.5 rounded-xl text-xs font-semibold border border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-800 transition">3× Ultra</button>
+                    <button data-scale="1" class="scale-btn py-2.5 px-3 rounded-xl border border-slate-700/80 bg-surface-850 hover:bg-surface-800 text-xs font-semibold text-slate-300 transition">
+                        1× Clean
+                    </button>
+                    <button data-scale="2" class="scale-btn py-2.5 px-3 rounded-xl border-2 border-blue-500 bg-blue-500/15 text-xs font-semibold text-white transition">
+                        2× Upscale
+                    </button>
+                    <button data-scale="3" class="scale-btn py-2.5 px-3 rounded-xl border border-slate-700/80 bg-surface-850 hover:bg-surface-800 text-xs font-semibold text-slate-300 transition">
+                        3× Ultra
+                    </button>
                 </div>
             </div>
 
-            <!-- Free In-Browser Neural AI Toggle -->
-            <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
+            <!-- Free Local Neural AI Model Toggle -->
+            <div class="bg-surface-900 rounded-2xl border border-slate-800/90 p-4">
+                <div class="flex items-center justify-between gap-3">
                     <div>
-                        <div class="flex items-center gap-1.5">
-                            <h3 class="text-sm font-semibold text-white">Neural AI Model</h3>
-                            <span class="px-1.5 py-0.5 text-[10px] font-bold uppercase rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Free • Local</span>
+                        <div class="flex items-center gap-2">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-200">Neural AI Model</h3>
+                            <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-400">FREE • LOCAL</span>
                         </div>
-                        <p class="text-[11px] text-slate-400 mt-0.5">Swin2SR neural upscaling directly in browser</p>
+                        <p id="neuralStatus" class="text-[11px] text-slate-400 mt-1">Off — using instant progressive DSP engine</p>
                     </div>
-                    <label class="relative inline-flex items-center cursor-pointer">
+                    <label class="relative inline-flex items-center cursor-pointer shrink-0">
                         <input type="checkbox" id="neuralToggle" class="sr-only peer">
-                        <div class="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-500"></div>
+                        <div class="w-11 h-6 bg-surface-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                     </label>
                 </div>
-                <p id="neuralStatus" class="text-[11px] text-slate-500">Off — using fast deterministic DSP restoration</p>
             </div>
 
-            <!-- Quality Restoration Sliders -->
-            <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
+            <!-- Restoration & Enhancement Sliders -->
+            <div class="bg-surface-900 rounded-2xl border border-slate-800/90 p-4 flex flex-col gap-4">
                 <div class="flex items-center justify-between">
-                    <h3 class="text-sm font-semibold text-white">Quality Restoration</h3>
-                    <button id="resetBtn" class="text-xs text-slate-400 hover:text-sky-400 transition">Reset</button>
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">Quality Restoration</h3>
+                    <button id="resetControlsBtn" class="text-[11px] font-medium text-slate-400 hover:text-white transition">Reset</button>
                 </div>
 
-                <!-- Noise Reduction -->
-                <div class="space-y-1.5">
-                    <div class="flex justify-between text-xs">
-                        <label for="denoiseSlider" class="text-slate-300 font-medium">Edge-Preserving Denoise</label>
-                        <span id="denoiseVal" class="font-mono text-sky-400">35%</span>
+                <!-- Edge-Preserving Noise Reduction -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1.5">
+                        <span class="font-medium text-slate-200">AI Noise & Grain Reduction</span>
+                        <span id="denoiseVal" class="font-mono text-blue-400 font-semibold">45%</span>
                     </div>
-                    <input id="denoiseSlider" type="range" min="0" max="100" value="35" class="w-full">
-                    <p class="text-[11px] text-slate-500">Smooths ISO grain while protecting sharp edges</p>
+                    <input type="range" id="denoiseSlider" min="0" max="100" value="45" class="w-full">
+                    <p class="text-[11px] text-slate-500 mt-1">Smooths ISO grain while preserving edges & facial details.</p>
                 </div>
 
                 <!-- JPEG Artifact Removal -->
-                <div class="space-y-1.5">
-                    <div class="flex justify-between text-xs">
-                        <label for="deblockSlider" class="text-slate-300 font-medium">JPEG Artifact Removal</label>
-                        <span id="deblockVal" class="font-mono text-sky-400">25%</span>
+                <div>
+                    <div class="flex justify-between text-xs mb-1.5">
+                        <span class="font-medium text-slate-200">JPEG Block & Artifact Cleanup</span>
+                        <span id="deblockVal" class="font-mono text-blue-400 font-semibold">35%</span>
                     </div>
-                    <input id="deblockSlider" type="range" min="0" max="100" value="25" class="w-full">
-                    <p class="text-[11px] text-slate-500">Reduces compression blocks & mosquito noise</p>
+                    <input type="range" id="deblockSlider" min="0" max="100" value="35" class="w-full">
+                    <p class="text-[11px] text-slate-500 mt-1">Removes compression blocks before upscaling.</p>
                 </div>
 
-                <!-- Detail Sharpening -->
-                <div class="space-y-1.5">
-                    <div class="flex justify-between text-xs">
-                        <label for="sharpenSlider" class="text-slate-300 font-medium">Detail Recovery & Crispness</label>
-                        <span id="sharpenVal" class="font-mono text-sky-400">45%</span>
+                <!-- Adaptive Detail & Texture Recovery -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1.5">
+                        <span class="font-medium text-slate-200">Detail & Texture Recovery</span>
+                        <span id="sharpenVal" class="font-mono text-blue-400 font-semibold">55%</span>
                     </div>
-                    <input id="sharpenSlider" type="range" min="0" max="100" value="45" class="w-full">
-                    <p class="text-[11px] text-slate-500">Deconvolves soft focus & restores micro-texture</p>
+                    <input type="range" id="sharpenSlider" min="0" max="100" value="55" class="w-full">
+                    <p class="text-[11px] text-slate-500 mt-1">Edge-masked deconvolution for crisp hair, eyes & textures.</p>
                 </div>
 
-                <!-- Anti-Halo Suppression -->
-                <div class="flex items-center justify-between pt-1 border-t border-slate-800/80">
-                    <div>
-                        <span class="text-xs font-medium text-slate-300 block">Anti-Halo Edge Clamp</span>
-                        <span class="text-[11px] text-slate-500">Prevents white ringing outlines on edges</span>
+                <!-- Anti-Halo Ringing Clamp -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1.5">
+                        <span class="font-medium text-slate-200">Anti-Halo Edge Protection</span>
+                        <span id="antihaloVal" class="font-mono text-blue-400 font-semibold">80%</span>
                     </div>
-                    <input id="antiHaloCheck" type="checkbox" checked class="w-4 h-4 accent-sky-500 rounded cursor-pointer">
+                    <input type="range" id="antihaloSlider" min="0" max="100" value="80" class="w-full">
+                    <p class="text-[11px] text-slate-500 mt-1">Prevents artificial white outlines around high-contrast edges.</p>
                 </div>
             </div>
-
         </aside>
     </main>
 
     <!-- Toast Notification -->
-    <div id="toast" class="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs font-medium shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200"></div>
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-surface-800 border border-slate-700 text-xs font-medium text-white shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200">
+        Notification
+    </div>
 
     <script>
         // Application State
         const state = {
             sourceImage: null,
             scale: 2,
-            denoise: 35,
-            deblock: 25,
-            sharpen: 45,
-            antiHalo: true,
+            denoise: 45,
+            deblock: 35,
+            sharpen: 55,
+            antihalo: 80,
             useNeural: false,
             neuralPipeline: null,
             splitPercent: 50,
@@ -301,292 +331,388 @@
             isDraggingSplit: false,
             isPanning: false,
             lastPanX: 0,
-            lastPanY: 0
+            lastPanY: 0,
+            processToken: 0
         };
 
-        // DOM References
+        // DOM Elements
         const fileInput = document.getElementById('fileInput');
-        const emptyState = document.getElementById('emptyState');
+        const dropzone = document.getElementById('dropzone');
+        const viewerContainer = document.getElementById('viewerContainer');
         const zoomStage = document.getElementById('zoomStage');
-        const transformLayer = document.getElementById('transformLayer');
         const canvasStack = document.getElementById('canvasStack');
         const originalCanvas = document.getElementById('originalCanvas');
         const enhancedCanvas = document.getElementById('enhancedCanvas');
         const originalClip = document.getElementById('originalClip');
         const splitLine = document.getElementById('splitLine');
         const splitHandle = document.getElementById('splitHandle');
+        const enhancedBadge = document.getElementById('enhancedBadge');
         const processingOverlay = document.getElementById('processingOverlay');
-        const processingText = document.getElementById('processingText');
+        const processingTitle = document.getElementById('processingTitle');
         const processingSubtext = document.getElementById('processingSubtext');
+        const infoBar = document.getElementById('infoBar');
+        const inputDims = document.getElementById('inputDims');
+        const outputDims = document.getElementById('outputDims');
         const downloadBtn = document.getElementById('downloadBtn');
         const exportFormat = document.getElementById('exportFormat');
-        const origDims = document.getElementById('origDims');
-        const outDims = document.getElementById('outDims');
-        const badgeScale = document.getElementById('badgeScale');
-        const scaleBadge = document.getElementById('scaleBadge');
-        const toastEl = document.getElementById('toast');
+        const toast = document.getElementById('toast');
 
-        let toastTimer = null;
+        // Controls
+        const scaleBtns = document.querySelectorAll('.scale-btn');
+        const scaleBadge = document.getElementById('scaleBadge');
+        const neuralToggle = document.getElementById('neuralToggle');
+        const neuralStatus = document.getElementById('neuralStatus');
+        const denoiseSlider = document.getElementById('denoiseSlider');
+        const deblockSlider = document.getElementById('deblockSlider');
+        const sharpenSlider = document.getElementById('sharpenSlider');
+        const antihaloSlider = document.getElementById('antihaloSlider');
+        const denoiseVal = document.getElementById('denoiseVal');
+        const deblockVal = document.getElementById('deblockVal');
+        const sharpenVal = document.getElementById('sharpenVal');
+        const antihaloVal = document.getElementById('antihaloVal');
+        const resetControlsBtn = document.getElementById('resetControlsBtn');
+
+        // Zoom Controls
+        const zoomLabel = document.getElementById('zoomLabel');
+        const zoomInBtn = document.getElementById('zoomInBtn');
+        const zoomOutBtn = document.getElementById('zoomOutBtn');
+        const zoomFitBtn = document.getElementById('zoomFitBtn');
+        const zoom200Btn = document.getElementById('zoom200Btn');
+        const zoom400Btn = document.getElementById('zoom400Btn');
+        const peekOriginalBtn = document.getElementById('peekOriginalBtn');
+
+        let toastTimeout = null;
         function showToast(msg) {
-            toastEl.textContent = msg;
-            toastEl.classList.remove('opacity-0');
-            clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => toastEl.classList.add('opacity-0'), 3200);
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => toast.classList.add('opacity-0'), 3200);
         }
 
-        // File Upload Handling
+        // File Loading (Click, Tap & Drag-and-Drop)
         fileInput.addEventListener('change', (e) => {
-            const file = e.target.files && e.target.files[0];
-            if (!file) return;
-            loadImageFile(file);
-            fileInput.value = '';
+            if (e.target.files && e.target.files[0]) {
+                loadImageFile(e.target.files[0]);
+                e.target.value = ''; // Allow re-selecting the same file
+            }
+        });
+
+        dropzone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropzone.classList.add('bg-surface-800/80');
+        });
+        dropzone.addEventListener('dragleave', () => {
+            dropzone.classList.remove('bg-surface-800/80');
+        });
+        dropzone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('bg-surface-800/80');
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                loadImageFile(e.dataTransfer.files[0]);
+            }
         });
 
         function loadImageFile(file) {
+            if (!file.type.startsWith('image/')) {
+                showToast('Please select a valid image file.');
+                return;
+            }
             const reader = new FileReader();
-            reader.onload = (event) => {
+            reader.onload = (ev) => {
                 const img = new Image();
                 img.onload = () => {
                     state.sourceImage = img;
-                    emptyState.classList.add('hidden');
-                    zoomStage.classList.remove('hidden');
+                    dropzone.classList.add('hidden');
+                    viewerContainer.classList.remove('hidden');
+                    infoBar.classList.remove('hidden');
                     downloadBtn.disabled = false;
-                    resetZoomAndPan();
-                    processImage();
+                    resetZoom();
+                    scheduleProcess(0);
                 };
-                img.onerror = () => showToast('Could not decode this image file.');
-                img.src = event.target.result;
+                img.onerror = () => showToast('Could not decode this image.');
+                img.src = ev.target.result;
             };
             reader.readAsDataURL(file);
         }
 
-        // Scale Buttons
-        document.querySelectorAll('.scale-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                state.scale = parseInt(btn.dataset.scale, 10);
-                document.querySelectorAll('.scale-btn').forEach(b => {
-                    b.className = 'scale-btn py-2.5 rounded-xl text-xs font-semibold border border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-800 transition';
-                });
-                btn.className = 'scale-btn py-2.5 rounded-xl text-xs font-semibold border border-sky-500 bg-sky-500/20 text-sky-300 shadow-sm transition';
-                badgeScale.textContent = `${state.scale}×`;
-                scaleBadge.textContent = state.scale === 1 ? '1× Clean' : state.scale === 2 ? '2× HD' : '3× Ultra';
-                if (state.sourceImage) processImage();
-            });
-        });
-
-        // Quality Sliders
+        // Debounced Processing Trigger
         let debounceTimer = null;
-        function scheduleProcess() {
+        function scheduleProcess(delay = 140) {
             clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(() => {
-                if (state.sourceImage) processImage();
-            }, 140);
+            debounceTimer = setTimeout(() => processImage(), delay);
         }
 
-        const denoiseSlider = document.getElementById('denoiseSlider');
-        const deblockSlider = document.getElementById('deblockSlider');
-        const sharpenSlider = document.getElementById('sharpenSlider');
-        const antiHaloCheck = document.getElementById('antiHaloCheck');
-        const neuralToggle = document.getElementById('neuralToggle');
-        const neuralStatus = document.getElementById('neuralStatus');
-
-        denoiseSlider.addEventListener('input', (e) => {
-            state.denoise = Number(e.target.value);
-            document.getElementById('denoiseVal').textContent = `${state.denoise}%`;
-            scheduleProcess();
-        });
-
-        deblockSlider.addEventListener('input', (e) => {
-            state.deblock = Number(e.target.value);
-            document.getElementById('deblockVal').textContent = `${state.deblock}%`;
-            scheduleProcess();
-        });
-
-        sharpenSlider.addEventListener('input', (e) => {
-            state.sharpen = Number(e.target.value);
-            document.getElementById('sharpenVal').textContent = `${state.sharpen}%`;
-            scheduleProcess();
-        });
-
-        antiHaloCheck.addEventListener('change', (e) => {
-            state.antiHalo = e.target.checked;
-            scheduleProcess();
-        });
-
-        neuralToggle.addEventListener('change', (e) => {
-            state.useNeural = e.target.checked;
-            neuralStatus.textContent = state.useNeural
-                ? 'On — Swin2SR neural model (downloads once & caches)'
-                : 'Off — using fast deterministic DSP restoration';
-            if (state.sourceImage) processImage();
-        });
-
-        document.getElementById('resetBtn').addEventListener('click', () => {
-            state.denoise = 35;
-            state.deblock = 25;
-            state.sharpen = 45;
-            state.antiHalo = true;
-            denoiseSlider.value = 35;
-            deblockSlider.value = 25;
-            sharpenSlider.value = 45;
-            antiHaloCheck.checked = true;
-            document.getElementById('denoiseVal').textContent = '35%';
-            document.getElementById('deblockVal').textContent = '25%';
-            document.getElementById('sharpenVal').textContent = '45%';
-            if (state.sourceImage) processImage();
-        });
-
-        // Core Image Processing Pipeline
+        // Main Image Restoration & Super-Resolution Pipeline
         async function processImage() {
             if (!state.sourceImage) return;
+            const currentToken = ++state.processToken;
 
             processingOverlay.classList.remove('hidden');
-            processingText.textContent = state.useNeural
+            processingTitle.textContent = state.useNeural
                 ? 'Running Swin2SR Neural Super-Resolution...'
-                : 'Upscaling & restoring image quality...';
+                : `Upscaling ${state.scale}× & Restoring Details...`;
             processingSubtext.textContent = state.useNeural
-                ? 'First run downloads ~12MB model weights to browser cache'
-                : 'Applying progressive interpolation, bilateral denoise & deconvolution';
+                ? 'Tiled local inference (zero cloud cost)'
+                : 'Applying bilateral denoise & edge-masked deconvolution';
 
-            await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
+            await new Promise((r) => setTimeout(r, 25));
+            if (currentToken !== state.processToken) return;
 
             try {
-                const srcW = state.sourceImage.naturalWidth;
-                const srcH = state.sourceImage.naturalHeight;
+                const srcW = state.sourceImage.naturalWidth || state.sourceImage.width;
+                const srcH = state.sourceImage.naturalHeight || state.sourceImage.height;
 
-                // Cap max output dimension to keep mobile browsers fast and stable
-                const maxAllowedDim = 4096;
-                let effectiveScale = state.scale;
-                if (srcW * effectiveScale > maxAllowedDim || srcH * effectiveScale > maxAllowedDim) {
-                    effectiveScale = Math.min(maxAllowedDim / srcW, maxAllowedDim / srcH);
+                // Cap maximum output dimension to prevent browser canvas memory overflow
+                const maxDim = 4096;
+                let targetW = Math.round(srcW * state.scale);
+                let targetH = Math.round(srcH * state.scale);
+                if (targetW > maxDim || targetH > maxDim) {
+                    const clampRatio = Math.min(maxDim / targetW, maxDim / targetH);
+                    targetW = Math.round(targetW * clampRatio);
+                    targetH = Math.round(targetH * clampRatio);
                 }
 
-                const targetW = Math.max(1, Math.round(srcW * effectiveScale));
-                const targetH = Math.max(1, Math.round(srcH * effectiveScale));
+                inputDims.textContent = `${srcW}×${srcH}`;
+                outputDims.textContent = `${targetW}×${targetH}`;
+                enhancedBadge.textContent = state.scale === 1 ? 'CLEANED 1×' : `ENHANCED ${state.scale}×`;
 
-                origDims.textContent = `${srcW}×${srcH}`;
-                outDims.textContent = `${targetW}×${targetH}`;
-
-                // 1. Prepare Original Comparison Canvas at Target Resolution (Nearest/Bilinear baseline)
-                originalCanvas.width = targetW;
-                originalCanvas.height = targetH;
-                const origCtx = originalCanvas.getContext('2d');
-                origCtx.imageSmoothingEnabled = true;
-                origCtx.imageSmoothingQuality = 'low';
-                origCtx.drawImage(state.sourceImage, 0, 0, targetW, targetH);
-
-                // 2. Prepare Source Working Canvas for Pre-Upscale Artifact Cleanup
+                // Draw source into working canvas
                 const workCanvas = document.createElement('canvas');
                 workCanvas.width = srcW;
                 workCanvas.height = srcH;
-                const workCtx = workCanvas.getContext('2d');
-                workCtx.drawImage(state.sourceImage, 0, 0);
+                const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+                workCtx.drawImage(state.sourceImage, 0, 0, srcW, srcH);
 
+                // 1. Pre-Upscale JPEG Block / Mosquito Noise Cleanup
                 if (state.deblock > 0) {
-                    const imgData = workCtx.getImageData(0, 0, srcW, srcH);
-                    applyDeblockFilter(imgData.data, srcW, srcH, state.deblock / 100);
-                    workCtx.putImageData(imgData, 0, 0);
+                    const srcData = workCtx.getImageData(0, 0, srcW, srcH);
+                    applyBilateralDenoise(srcData, (state.deblock / 100) * 0.65, 1);
+                    workCtx.putImageData(srcData, 0, 0);
                 }
 
-                // 3. Neural Super-Resolution (Optional Free Transformers.js Swin2SR)
+                // 2. Pre-Upscale Edge-Preserving Noise Reduction
+                if (state.denoise > 0) {
+                    const srcData = workCtx.getImageData(0, 0, srcW, srcH);
+                    const radius = state.denoise > 60 ? 2 : 1;
+                    applyBilateralDenoise(srcData, state.denoise / 100, radius);
+                    workCtx.putImageData(srcData, 0, 0);
+                }
+
+                if (currentToken !== state.processToken) return;
+
+                // 3. Super-Resolution Stage (Neural Swin2SR or Progressive Multi-Step Bicubic)
                 let baseUpscaledCanvas = null;
-                if (state.useNeural && state.scale > 1) {
+                if (state.useNeural) {
                     baseUpscaledCanvas = await runNeuralUpscale(workCanvas, targetW, targetH);
                 }
-
-                // 4. Progressive Multi-Step Bicubic Super-Resolution Fallback / Base
                 if (!baseUpscaledCanvas) {
                     baseUpscaledCanvas = progressiveUpscale(workCanvas, targetW, targetH);
                 }
 
-                // 5. Render to Enhanced Output Canvas & Apply Denoise + Adaptive Sharpen
+                if (currentToken !== state.processToken) return;
+
+                // 4. Post-Upscale Adaptive Detail Recovery + Anti-Halo Clamp
+                const upCtx = baseUpscaledCanvas.getContext('2d', { willReadFrequently: true });
+                if (state.sharpen > 0) {
+                    const upData = upCtx.getImageData(0, 0, targetW, targetH);
+                    applyAdaptiveSharpen(upData, state.sharpen / 100, state.antihalo / 100);
+                    upCtx.putImageData(upData, 0, 0);
+                }
+
+                // 5. Commit Full-Resolution Output to Display Canvases
                 enhancedCanvas.width = targetW;
                 enhancedCanvas.height = targetH;
                 const enhCtx = enhancedCanvas.getContext('2d');
-                enhCtx.drawImage(baseUpscaledCanvas, 0, 0, targetW, targetH);
+                enhCtx.drawImage(baseUpscaledCanvas, 0, 0);
 
-                if (state.denoise > 0 || state.sharpen > 0) {
-                    const outData = enhCtx.getImageData(0, 0, targetW, targetH);
-                    if (state.denoise > 0) {
-                        applyEdgePreservingDenoise(outData.data, targetW, targetH, state.denoise / 100);
-                    }
-                    if (state.sharpen > 0) {
-                        applyAdaptiveSharpen(outData.data, targetW, targetH, state.sharpen / 100, state.antiHalo);
-                    }
-                    enhCtx.putImageData(outData, 0, 0);
-                }
+                originalCanvas.width = targetW;
+                originalCanvas.height = targetH;
+                const origCtx = originalCanvas.getContext('2d');
+                origCtx.imageSmoothingEnabled = true;
+                origCtx.imageSmoothingQuality = 'low'; // Show true unenhanced pixel baseline
+                origCtx.drawImage(state.sourceImage, 0, 0, targetW, targetH);
 
-                fitCanvasDisplay();
-                showToast(`Rendered ${targetW}×${targetH}px (${state.scale}×)`);
+                fitCanvasStackToStage();
             } catch (err) {
-                console.error(err);
-                showToast('Processing error occurred.');
+                console.error('Processing error:', err);
+                showToast('Error processing image. Please try again.');
             } finally {
-                processingOverlay.classList.add('hidden');
+                if (currentToken === state.processToken) {
+                    processingOverlay.classList.add('hidden');
+                }
             }
         }
 
-        // Progressive Multi-Step High-Quality Interpolation (Prevents Blocky Scaling)
+        // Multi-step progressive interpolation avoids single-pass bicubic softness
         function progressiveUpscale(sourceCanvas, targetW, targetH) {
-            let curCanvas = sourceCanvas;
-            while (curCanvas.width * 1.5 < targetW || curCanvas.height * 1.5 < targetH) {
-                const nextW = Math.min(targetW, Math.round(curCanvas.width * 1.5));
-                const nextH = Math.min(targetH, Math.round(curCanvas.height * 1.5));
+            let currCanvas = sourceCanvas;
+            let currW = sourceCanvas.width;
+            let currH = sourceCanvas.height;
+
+            while (currW < targetW || currH < targetH) {
+                const nextW = Math.min(targetW, Math.round(currW * 1.5));
+                const nextH = Math.min(targetH, Math.round(currH * 1.5));
                 const stepCanvas = document.createElement('canvas');
                 stepCanvas.width = nextW;
                 stepCanvas.height = nextH;
                 const sCtx = stepCanvas.getContext('2d');
                 sCtx.imageSmoothingEnabled = true;
                 sCtx.imageSmoothingQuality = 'high';
-                sCtx.drawImage(curCanvas, 0, 0, nextW, nextH);
-                curCanvas = stepCanvas;
+                sCtx.drawImage(currCanvas, 0, 0, nextW, nextH);
+                currCanvas = stepCanvas;
+                currW = nextW;
+                currH = nextH;
             }
 
-            if (curCanvas.width === targetW && curCanvas.height === targetH) {
-                return curCanvas;
+            if (currW !== targetW || currH !== targetH) {
+                const finalCanvas = document.createElement('canvas');
+                finalCanvas.width = targetW;
+                finalCanvas.height = targetH;
+                const fCtx = finalCanvas.getContext('2d');
+                fCtx.imageSmoothingEnabled = true;
+                fCtx.imageSmoothingQuality = 'high';
+                fCtx.drawImage(currCanvas, 0, 0, targetW, targetH);
+                return finalCanvas;
             }
-
-            const finalCanvas = document.createElement('canvas');
-            finalCanvas.width = targetW;
-            finalCanvas.height = targetH;
-            const fCtx = finalCanvas.getContext('2d');
-            fCtx.imageSmoothingEnabled = true;
-            fCtx.imageSmoothingQuality = 'high';
-            fCtx.drawImage(curCanvas, 0, 0, targetW, targetH);
-            return finalCanvas;
+            return currCanvas;
         }
 
-        // Free In-Browser Transformers.js Swin2SR Super-Resolution (Tiled for Mobile Safari RAM Safety)
+        // Edge-Preserving Bilateral Smoothing Filter
+        function applyBilateralDenoise(imageData, strength, radius) {
+            const { width, height, data } = imageData;
+            const copy = new Uint8ClampedArray(data);
+            const sigmaColor = 14 + strength * 58;
+            const twoSigmaColorSq = 2 * sigmaColor * sigmaColor;
+
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const idx = (y * width + x) * 4;
+                    const r0 = copy[idx];
+                    const g0 = copy[idx + 1];
+                    const b0 = copy[idx + 2];
+
+                    let sumR = 0, sumG = 0, sumB = 0, sumW = 0;
+
+                    for (let dy = -radius; dy <= radius; dy++) {
+                        const ny = y + dy;
+                        if (ny < 0 || ny >= height) continue;
+                        for (let dx = -radius; dx <= radius; dx++) {
+                            const nx = x + dx;
+                            if (nx < 0 || nx >= width) continue;
+
+                            const nIdx = (ny * width + nx) * 4;
+                            const nr = copy[nIdx];
+                            const ng = copy[nIdx + 1];
+                            const nb = copy[nIdx + 2];
+
+                            const dr = nr - r0;
+                            const dg = ng - g0;
+                            const db = nb - b0;
+                            const colorDistSq = dr * dr + dg * dg + db * db;
+                            const spatialDistSq = dx * dx + dy * dy;
+
+                            const w = Math.exp(-colorDistSq / twoSigmaColorSq - spatialDistSq / 4.5);
+                            sumR += nr * w;
+                            sumG += ng * w;
+                            sumB += nb * w;
+                            sumW += w;
+                        }
+                    }
+
+                    data[idx] = sumR / sumW;
+                    data[idx + 1] = sumG / sumW;
+                    data[idx + 2] = sumB / sumW;
+                }
+            }
+        }
+
+        // Edge-Masked Unsharp Deconvolution with Local Min/Max Anti-Halo Clamping
+        function applyAdaptiveSharpen(imageData, amount, antiHalo) {
+            const { width, height, data } = imageData;
+            const src = new Uint8ClampedArray(data);
+            const strength = amount * 1.45;
+
+            for (let y = 1; y < height - 1; y++) {
+                for (let x = 1; x < width - 1; x++) {
+                    const idx = (y * width + x) * 4;
+
+                    for (let c = 0; c < 3; c++) {
+                        const center = src[idx + c];
+                        const top = src[((y - 1) * width + x) * 4 + c];
+                        const bottom = src[((y + 1) * width + x) * 4 + c];
+                        const left = src[(y * width + (x - 1)) * 4 + c];
+                        const right = src[(y * width + (x + 1)) * 4 + c];
+
+                        const blur = (center * 4 + top * 2 + bottom * 2 + left * 2 + right * 2) / 12;
+                        const detail = center - blur;
+
+                        // Suppress sharpening on micro-noise (< 3 luma units)
+                        const absDetail = Math.abs(detail);
+                        const edgeMask = absDetail < 3 ? 0 : Math.min(1, (absDetail - 3) / 14);
+
+                        let sharpened = center + detail * strength * edgeMask;
+
+                        // Anti-halo clamp to local 3x3 neighborhood bounds
+                        if (antiHalo > 0) {
+                            const localMin = Math.min(center, top, bottom, left, right);
+                            const localMax = Math.max(center, top, bottom, left, right);
+                            const clamped = Math.max(localMin, Math.min(localMax, sharpened));
+                            sharpened = sharpened * (1 - antiHalo) + clamped * antiHalo;
+                        }
+
+                        data[idx + c] = Math.max(0, Math.min(255, sharpened));
+                    }
+                }
+            }
+        }
+
+        function expandRGBtoRGBA(rgbData, width, height) {
+            const rgba = new Uint8ClampedArray(width * height * 4);
+            for (let i = 0, j = 0; i < rgbData.length; i += 3, j += 4) {
+                rgba[j] = rgbData[i];
+                rgba[j + 1] = rgbData[i + 1];
+                rgba[j + 2] = rgbData[i + 2];
+                rgba[j + 3] = 255;
+            }
+            return rgba;
+        }
+
+        // Free In-Browser Transformers.js Swin2SR Super-Resolution (96x96 Tiled for Low RAM)
+        let RawImageClass = null;
         async function runNeuralUpscale(sourceCanvas, targetW, targetH) {
             try {
                 if (!state.neuralPipeline) {
-                    processingSubtext.textContent = 'Downloading lightweight Swin2SR model (~12MB)...';
-                    const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0');
-                    env.allowLocalModels = false;
-                    // Force single-threaded WASM on mobile Safari to prevent SharedArrayBuffer / memory spikes
-                    if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
-                        env.backends.onnx.wasm.numThreads = 1;
+                    processingSubtext.textContent = 'Downloading ~12MB Swin2SR model (cached after first use)...';
+                    const transformers = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0');
+                    RawImageClass = transformers.RawImage;
+                    transformers.env.allowLocalModels = false;
+                    if (transformers.env.backends?.onnx?.wasm) {
+                        transformers.env.backends.onnx.wasm.numThreads = 1;
+                        transformers.env.backends.onnx.wasm.proxy = false;
                     }
-                    state.neuralPipeline = await pipeline('image-to-image', 'Xenova/swin2SR-classical-sr-x2-64', {
-                        dtype: 'q8'
-                    });
+                    state.neuralPipeline = await transformers.pipeline(
+                        'image-to-image',
+                        'Xenova/swin2SR-classical-sr-x2-64',
+                        { dtype: 'q8', device: 'wasm' }
+                    );
                 }
 
-                // Cap input to 384px on mobile to keep peak memory under iOS Safari's tab limit
                 const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-                const maxNeuralInput = isMobile ? 384 : 512;
+                const maxNeuralInput = isMobile ? 288 : 480;
                 let inCanvas = sourceCanvas;
                 if (sourceCanvas.width > maxNeuralInput || sourceCanvas.height > maxNeuralInput) {
                     const ratio = Math.min(maxNeuralInput / sourceCanvas.width, maxNeuralInput / sourceCanvas.height);
                     inCanvas = document.createElement('canvas');
                     inCanvas.width = Math.max(32, Math.round(sourceCanvas.width * ratio));
                     inCanvas.height = Math.max(32, Math.round(sourceCanvas.height * ratio));
-                    inCanvas.getContext('2d').drawImage(sourceCanvas, 0, 0, inCanvas.width, inCanvas.height);
+                    const iCtx = inCanvas.getContext('2d');
+                    iCtx.imageSmoothingEnabled = true;
+                    iCtx.imageSmoothingQuality = 'high';
+                    iCtx.drawImage(sourceCanvas, 0, 0, inCanvas.width, inCanvas.height);
                 }
 
-                // Process in small 128x128 tiles so iOS Safari never hits its WASM heap limit
-                const tileSize = 128;
-                const scaleFactor = 2; // swin2SR-classical-sr-x2-64 is a 2x model
+                const tileSize = 96;
+                const scaleFactor = 2;
                 const outCanvas = document.createElement('canvas');
                 outCanvas.width = inCanvas.width * scaleFactor;
                 outCanvas.height = inCanvas.height * scaleFactor;
@@ -600,8 +726,8 @@
                 for (let r = 0; r < rows; r++) {
                     for (let c = 0; c < cols; c++) {
                         doneTiles++;
-                        processingSubtext.textContent = `Neural tile ${doneTiles} of ${totalTiles}...`;
-                        await new Promise(res => setTimeout(res, 10)); // Yield to UI thread
+                        processingSubtext.textContent = `Neural pass: tile ${doneTiles} of ${totalTiles}...`;
+                        await new Promise((res) => setTimeout(res, 16));
 
                         const sx = c * tileSize;
                         const sy = r * tileSize;
@@ -613,15 +739,17 @@
                         tileCanvas.height = sh;
                         tileCanvas.getContext('2d').drawImage(inCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
 
-                        const dataUrl = tileCanvas.toDataURL('image/png');
-                        const output = await state.neuralPipeline(dataUrl);
+                        const inputRaw = RawImageClass
+                            ? RawImageClass.fromCanvas(tileCanvas)
+                            : tileCanvas.toDataURL('image/png');
+                        const output = await state.neuralPipeline(inputRaw);
                         const rawImg = Array.isArray(output) ? output[0] : output;
 
                         const patchCanvas = document.createElement('canvas');
                         patchCanvas.width = rawImg.width;
                         patchCanvas.height = rawImg.height;
                         const pCtx = patchCanvas.getContext('2d');
-                        const rgba = rawImg.data.length === rawImg.width * rawImg.height * 4
+                        const rgba = rawImg.channels === 4 || rawImg.data.length === rawImg.width * rawImg.height * 4
                             ? new Uint8ClampedArray(rawImg.data)
                             : expandRGBtoRGBA(rawImg.data, rawImg.width, rawImg.height);
                         pCtx.putImageData(new ImageData(rgba, rawImg.width, rawImg.height), 0, 0);
@@ -633,6 +761,9 @@
                             sw * scaleFactor,
                             sh * scaleFactor
                         );
+
+                        tileCanvas.width = 0;
+                        patchCanvas.width = 0;
                     }
                 }
 
@@ -641,208 +772,131 @@
                 console.warn('Neural AI fallback to DSP:', e);
                 state.useNeural = false;
                 neuralToggle.checked = false;
-                neuralStatus.textContent = 'Off — switched to fast DSP engine (device memory limit)';
-                showToast('Switched to fast DSP mode for device stability.');
+                neuralStatus.textContent = 'Off — switched to fast DSP engine (memory limit)';
+                showToast('Neural model exceeded browser memory; switched to fast DSP engine.');
                 return null;
             }
         }
 
-        function expandRGBtoRGBA(rgbData, w, h) {
-            const rgba = new Uint8ClampedArray(w * h * 4);
-            for (let i = 0, j = 0; i < rgbData.length; i += 3, j += 4) {
-                rgba[j] = rgbData[i];
-                rgba[j + 1] = rgbData[i + 1];
-                rgba[j + 2] = rgbData[i + 2];
-                rgba[j + 3] = 255;
-            }
-            return rgba;
-        }
-
-        // Fast JPEG Block & Mosquito Noise Smoothing
-        function applyDeblockFilter(data, w, h, strength) {
-            const copy = new Uint8ClampedArray(data);
-            const thresh = 18 + strength * 28;
-            for (let y = 1; y < h - 1; y++) {
-                for (let x = 1; x < w - 1; x++) {
-                    const idx = (y * w + x) * 4;
-                    for (let c = 0; c < 3; c++) {
-                        const center = copy[idx + c];
-                        let sum = center * 2;
-                        let weight = 2;
-                        const neighbors = [
-                            copy[idx - 4 + c],
-                            copy[idx + 4 + c],
-                            copy[idx - w * 4 + c],
-                            copy[idx + w * 4 + c]
-                        ];
-                        for (let n of neighbors) {
-                            if (Math.abs(n - center) < thresh) {
-                                sum += n;
-                                weight += 1;
-                            }
-                        }
-                        const smoothed = sum / weight;
-                        data[idx + c] = center + (smoothed - center) * strength;
-                    }
-                }
-            }
-        }
-
-        // Edge-Preserving Bilateral Smoothing
-        function applyEdgePreservingDenoise(data, w, h, strength) {
-            const copy = new Uint8ClampedArray(data);
-            const sigmaColor = 15 + strength * 40;
-            const invTwoSigmaSq = -1 / (2 * sigmaColor * sigmaColor);
-
-            for (let y = 1; y < h - 1; y++) {
-                for (let x = 1; x < w - 1; x++) {
-                    const idx = (y * w + x) * 4;
-                    const r0 = copy[idx], g0 = copy[idx + 1], b0 = copy[idx + 2];
-
-                    let rSum = r0, gSum = g0, bSum = b0, wSum = 1.0;
-
-                    for (let dy = -1; dy <= 1; dy++) {
-                        for (let dx = -1; dx <= 1; dx++) {
-                            if (dx === 0 && dy === 0) continue;
-                            const nIdx = ((y + dy) * w + (x + dx)) * 4;
-                            const nr = copy[nIdx], ng = copy[nIdx + 1], nb = copy[nIdx + 2];
-                            const distSq = (nr - r0) ** 2 + (ng - g0) ** 2 + (nb - b0) ** 2;
-                            const weight = Math.exp(distSq * invTwoSigmaSq) * strength;
-                            rSum += nr * weight;
-                            gSum += ng * weight;
-                            bSum += nb * weight;
-                            wSum += weight;
-                        }
-                    }
-
-                    data[idx] = rSum / wSum;
-                    data[idx + 1] = gSum / wSum;
-                    data[idx + 2] = bSum / wSum;
-                }
-            }
-        }
-
-        // Adaptive Unsharp Deconvolution with Anti-Halo Clamping
-        function applyAdaptiveSharpen(data, w, h, strength, antiHalo) {
-            const copy = new Uint8ClampedArray(data);
-            const amount = strength * 1.45;
-
-            for (let y = 1; y < h - 1; y++) {
-                for (let x = 1; x < w - 1; x++) {
-                    const idx = (y * w + x) * 4;
-                    for (let c = 0; c < 3; c++) {
-                        const center = copy[idx + c];
-                        const top = copy[idx - w * 4 + c];
-                        const bottom = copy[idx + w * 4 + c];
-                        const left = copy[idx - 4 + c];
-                        const right = copy[idx + 4 + c];
-
-                        const blur = (center * 4 + top + bottom + left + right) / 8;
-                        const detail = center - blur;
-
-                        // Ignore tiny flat-area noise below threshold
-                        if (Math.abs(detail) < 2.5) continue;
-
-                        let sharpened = center + detail * amount;
-
-                        if (antiHalo) {
-                            const localMin = Math.min(center, top, bottom, left, right);
-                            const localMax = Math.max(center, top, bottom, left, right);
-                            sharpened = Math.max(localMin, Math.min(localMax, sharpened));
-                        }
-
-                        data[idx + c] = Math.max(0, Math.min(255, sharpened));
-                    }
-                }
-            }
-        }
-
-        // Fit Canvas Proportionally inside Viewport
-        function fitCanvasDisplay() {
+        // Fit Canvas Stack cleanly inside Viewer Stage
+        function fitCanvasStackToStage() {
             if (!enhancedCanvas.width || !enhancedCanvas.height) return;
-            const vpRect = zoomStage.getBoundingClientRect();
-            const pad = 24;
-            const availW = Math.max(100, vpRect.width - pad);
-            const availH = Math.max(100, vpRect.height - pad);
-            const ratio = Math.min(availW / enhancedCanvas.width, availH / enhancedCanvas.height);
+            const stageRect = viewerContainer.getBoundingClientRect();
+            if (!stageRect.width || !stageRect.height) return;
 
-            const dispW = Math.round(enhancedCanvas.width * ratio);
-            const dispH = Math.round(enhancedCanvas.height * ratio);
+            const imgRatio = enhancedCanvas.width / enhancedCanvas.height;
+            const stageRatio = stageRect.width / stageRect.height;
+
+            let dispW, dispH;
+            if (imgRatio > stageRatio) {
+                dispW = stageRect.width;
+                dispH = stageRect.width / imgRatio;
+            } else {
+                dispH = stageRect.height;
+                dispW = stageRect.height * imgRatio;
+            }
 
             canvasStack.style.width = `${dispW}px`;
             canvasStack.style.height = `${dispH}px`;
             enhancedCanvas.style.width = `${dispW}px`;
             enhancedCanvas.style.height = `${dispH}px`;
-            updateTransform();
+            originalCanvas.style.width = `${dispW}px`;
+            originalCanvas.style.height = `${dispH}px`;
+
+            updateSplitVisuals();
         }
 
-        window.addEventListener('resize', fitCanvasDisplay);
+        window.addEventListener('resize', fitCanvasStackToStage);
 
-        // Zoom & Pan Logic
-        function updateTransform() {
-            transformLayer.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
-            document.getElementById('zoomLabel').textContent = `${Math.round(state.zoom * 100)}%`;
-        }
-
-        function resetZoomAndPan() {
-            state.zoom = 1;
-            state.panX = 0;
-            state.panY = 0;
-            updateTransform();
-        }
-
-        function setZoom(newZoom) {
-            state.zoom = Math.max(1, Math.min(6, newZoom));
-            if (state.zoom === 1) {
-                state.panX = 0;
-                state.panY = 0;
-            }
-            updateTransform();
-        }
-
-        document.getElementById('zoomInBtn').addEventListener('click', () => setZoom(state.zoom + 0.5));
-        document.getElementById('zoomOutBtn').addEventListener('click', () => setZoom(state.zoom - 0.5));
-        document.getElementById('zoomFitBtn').addEventListener('click', resetZoomAndPan);
-        document.getElementById('zoom200Btn').addEventListener('click', () => setZoom(2));
-        document.getElementById('zoom400Btn').addEventListener('click', () => setZoom(4));
-
-        zoomStage.addEventListener('wheel', (e) => {
-            if (!state.sourceImage) return;
-            e.preventDefault();
-            const delta = e.deltaY < 0 ? 0.25 : -0.25;
-            setZoom(state.zoom + delta);
-        }, { passive: false });
-
-        // Hold Original Peek Button
-        const peekBtn = document.getElementById('peekOriginalBtn');
-        const startPeek = () => { originalClip.style.clipPath = 'inset(0 0% 0 0)'; };
-        const endPeek = () => { originalClip.style.clipPath = `inset(0 ${100 - state.splitPercent}% 0 0)`; };
-        peekBtn.addEventListener('mousedown', startPeek);
-        peekBtn.addEventListener('mouseup', endPeek);
-        peekBtn.addEventListener('mouseleave', endPeek);
-        peekBtn.addEventListener('touchstart', (e) => { e.preventDefault(); startPeek(); });
-        peekBtn.addEventListener('touchend', endPeek);
-
-        // Before/After Slider Dragging
+        // Split-Screen Slider Logic
         function updateSplitPosition(clientX) {
-            const rect = zoomStage.getBoundingClientRect();
+            const rect = viewerContainer.getBoundingClientRect();
+            if (!rect.width) return;
             const pct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
             state.splitPercent = pct;
-            splitLine.style.left = `${pct}%`;
-            originalClip.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+            updateSplitVisuals();
+        }
+
+        function updateSplitVisuals() {
+            splitLine.style.left = `${state.splitPercent}%`;
+            // Map viewer percentage to canvasStack clip-path accounting for zoom & pan
+            const viewerRect = viewerContainer.getBoundingClientRect();
+            const stackRect = canvasStack.getBoundingClientRect();
+            if (!stackRect.width) return;
+
+            const splitScreenX = viewerRect.left + (viewerRect.width * state.splitPercent) / 100;
+            const clipPct = Math.max(0, Math.min(100, ((splitScreenX - stackRect.left) / stackRect.width) * 100));
+            originalClip.style.clipPath = `inset(0 ${100 - clipPct}% 0 0)`;
         }
 
         splitHandle.addEventListener('mousedown', (e) => {
             e.stopPropagation();
             state.isDraggingSplit = true;
         });
-
         splitHandle.addEventListener('touchstart', (e) => {
             e.stopPropagation();
             state.isDraggingSplit = true;
         }, { passive: true });
 
-        // Panning on Zoom Stage
+        // Zoom & Pan Controls
+        function setZoom(newZoom) {
+            state.zoom = Math.max(1, Math.min(6, newZoom));
+            if (state.zoom === 1) {
+                state.panX = 0;
+                state.panY = 0;
+            }
+            zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+            updateTransform();
+        }
+
+        function resetZoom() {
+            state.zoom = 1;
+            state.panX = 0;
+            state.panY = 0;
+            zoomLabel.textContent = '100%';
+            updateTransform();
+        }
+
+        function updateTransform() {
+            zoomStage.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+            updateSplitVisuals();
+        }
+
+        zoomInBtn.addEventListener('click', () => setZoom(state.zoom + 0.5));
+        zoomOutBtn.addEventListener('click', () => setZoom(state.zoom - 0.5));
+        zoomFitBtn.addEventListener('click', resetZoom);
+        zoom200Btn.addEventListener('click', () => setZoom(2));
+        zoom400Btn.addEventListener('click', () => setZoom(4));
+
+        zoomStage.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.25 : -0.25;
+            setZoom(state.zoom + delta);
+        }, { passive: false });
+
+        // Hold-to-Peek Original Button
+        const startPeek = () => {
+            originalClip.style.clipPath = 'inset(0 0% 0 0)';
+            splitLine.style.opacity = '0.2';
+        };
+        const endPeek = () => {
+            splitLine.style.opacity = '1';
+            updateSplitVisuals();
+        };
+        peekOriginalBtn.addEventListener('mousedown', startPeek);
+        peekOriginalBtn.addEventListener('mouseup', endPeek);
+        peekOriginalBtn.addEventListener('mouseleave', endPeek);
+        peekOriginalBtn.addEventListener('touchstart', (e) => { e.preventDefault(); startPeek(); });
+        peekOriginalBtn.addEventListener('touchend', endPeek);
+
+        // Panning & Two-Finger Pinch Zoom on Stage
+        let initialPinchDist = 0;
+        let initialPinchZoom = 1;
+
+        function getTouchDistance(t1, t2) {
+            return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        }
+
         zoomStage.addEventListener('mousedown', (e) => {
             if (state.isDraggingSplit) return;
             state.isPanning = true;
@@ -851,10 +905,16 @@
         });
 
         zoomStage.addEventListener('touchstart', (e) => {
-            if (state.isDraggingSplit || e.touches.length !== 1) return;
-            state.isPanning = true;
-            state.lastPanX = e.touches[0].clientX;
-            state.lastPanY = e.touches[0].clientY;
+            if (state.isDraggingSplit) return;
+            if (e.touches.length === 2) {
+                state.isPanning = false;
+                initialPinchDist = getTouchDistance(e.touches[0], e.touches[1]);
+                initialPinchZoom = state.zoom;
+            } else if (e.touches.length === 1) {
+                state.isPanning = true;
+                state.lastPanX = e.touches[0].clientX;
+                state.lastPanY = e.touches[0].clientY;
+            }
         }, { passive: true });
 
         window.addEventListener('mousemove', (e) => {
@@ -870,6 +930,11 @@
         });
 
         window.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 2 && initialPinchDist > 0) {
+                const dist = getTouchDistance(e.touches[0], e.touches[1]);
+                setZoom(initialPinchZoom * (dist / initialPinchDist));
+                return;
+            }
             if (e.touches.length !== 1) return;
             const touch = e.touches[0];
             if (state.isDraggingSplit) {
@@ -891,9 +956,72 @@
         window.addEventListener('touchend', () => {
             state.isDraggingSplit = false;
             state.isPanning = false;
+            initialPinchDist = 0;
         });
 
-        // Export / Download to Device at 100% Maximum Quality (full native upscaled pixel dimensions)
+        // Scale Buttons
+        scaleBtns.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                state.scale = Number(btn.dataset.scale);
+                scaleBtns.forEach((b) => {
+                    const active = Number(b.dataset.scale) === state.scale;
+                    b.className = active
+                        ? 'scale-btn py-2.5 px-3 rounded-xl border-2 border-blue-500 bg-blue-500/15 text-xs font-semibold text-white transition'
+                        : 'scale-btn py-2.5 px-3 rounded-xl border border-slate-700/80 bg-surface-850 hover:bg-surface-800 text-xs font-semibold text-slate-300 transition';
+                });
+                scaleBadge.textContent = state.scale === 1 ? '1× Native' : state.scale === 2 ? '2× HD' : '3× Ultra';
+                scheduleProcess(30);
+            });
+        });
+
+        // Neural Toggle
+        neuralToggle.addEventListener('change', () => {
+            state.useNeural = neuralToggle.checked;
+            neuralStatus.textContent = state.useNeural
+                ? 'Active — Swin2SR local neural super-resolution'
+                : 'Off — using instant progressive DSP engine';
+            scheduleProcess(30);
+        });
+
+        // Quality Sliders
+        denoiseSlider.addEventListener('input', () => {
+            state.denoise = Number(denoiseSlider.value);
+            denoiseVal.textContent = `${state.denoise}%`;
+            scheduleProcess();
+        });
+        deblockSlider.addEventListener('input', () => {
+            state.deblock = Number(deblockSlider.value);
+            deblockVal.textContent = `${state.deblock}%`;
+            scheduleProcess();
+        });
+        sharpenSlider.addEventListener('input', () => {
+            state.sharpen = Number(sharpenSlider.value);
+            sharpenVal.textContent = `${state.sharpen}%`;
+            scheduleProcess();
+        });
+        antihaloSlider.addEventListener('input', () => {
+            state.antihalo = Number(antihaloSlider.value);
+            antihaloVal.textContent = `${state.antihalo}%`;
+            scheduleProcess();
+        });
+
+        resetControlsBtn.addEventListener('click', () => {
+            state.denoise = 45;
+            state.deblock = 35;
+            state.sharpen = 55;
+            state.antihalo = 80;
+            denoiseSlider.value = 45;
+            deblockSlider.value = 35;
+            sharpenSlider.value = 55;
+            antihaloSlider.value = 80;
+            denoiseVal.textContent = '45%';
+            deblockVal.textContent = '35%';
+            sharpenVal.textContent = '55%';
+            antihaloVal.textContent = '80%';
+            scheduleProcess(30);
+        });
+
+        // Export / Download to Device at 100% Maximum Quality
         downloadBtn.addEventListener('click', () => {
             if (!state.sourceImage || !enhancedCanvas.width) return;
 
@@ -913,7 +1041,7 @@
                 document.body.appendChild(link);
                 link.click();
                 document.body.removeChild(link);
-                setTimeout(() => URL.revokeObjectURL(url), 5000);
+                setTimeout(() => URL.revokeObjectURL(url), 10000);
                 showToast(`Exported ${enhancedCanvas.width}×${enhancedCanvas.height}px (${ext.toUpperCase()} Max Quality)`);
             }, mime, 1.0);
         });
