@@ -32,9 +32,6 @@
     };
   </script>
 
-  <!-- Lightweight ONNX Runtime Web (Single-threaded WASM mode for iOS WebKit RAM safety) -->
-  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.1/dist/ort.min.js" defer></script>
-
   <style>
     /* Safe-Area Insets & Native App Feel for iOS Safari */
     :root {
@@ -244,6 +241,8 @@
           <button data-preset="portrait" class="preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-zinc-900 text-zinc-300 border border-zinc-800 hover:bg-zinc-800">Portrait</button>
           <button data-preset="compressed" class="preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-zinc-900 text-zinc-300 border border-zinc-800 hover:bg-zinc-800">Old JPEG</button>
           <button data-preset="crisp" class="preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-zinc-900 text-zinc-300 border border-zinc-800 hover:bg-zinc-800">Topaz Crisp</button>
+          <button data-preset="lowlight" class="preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-zinc-900 text-zinc-300 border border-zinc-800 hover:bg-zinc-800">Low Light</button>
+          <button data-preset="night" class="preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-zinc-900 text-zinc-300 border border-zinc-800 hover:bg-zinc-800">Deep Night</button>
         </div>
       </div>
 
@@ -267,16 +266,16 @@
           <div class="pt-1">
             <div class="flex items-center justify-between mb-1.5">
               <span class="text-[11px] font-medium text-zinc-400">Upscale Engine (iOS RAM-Safe)</span>
-              <span id="engineStatus" class="text-[10px] font-mono text-emerald-400">Peak &lt; 22 MB</span>
+              <span id="engineStatus" class="text-[10px] font-mono text-emerald-400">Tiled · RAM-safe</span>
             </div>
             <div class="grid grid-cols-2 gap-2">
               <button data-engine="nedi" class="engine-btn py-2 px-2.5 rounded-xl text-left bg-zinc-900 border border-blue-500/60 transition">
                 <div class="text-[11px] font-semibold text-white">Edge-Directed NEDI</div>
                 <div class="text-[10px] text-zinc-400">Gradient-guided crisp edges</div>
               </button>
-              <button data-engine="espcn" class="engine-btn py-2 px-2.5 rounded-xl text-left bg-zinc-900 border border-zinc-800 transition">
-                <div class="text-[11px] font-semibold text-zinc-200">Sub-Pixel CNN (64²)</div>
-                <div class="text-[10px] text-zinc-400">Tiled neural texture synth</div>
+              <button data-engine="synth" class="engine-btn py-2 px-2.5 rounded-xl text-left bg-zinc-900 border border-zinc-800 transition">
+                <div class="text-[11px] font-semibold text-zinc-200">Feature Synthesis (64²)</div>
+                <div class="text-[10px] text-zinc-400">Tiled 4-orientation residual</div>
               </button>
             </div>
           </div>
@@ -293,7 +292,7 @@
               <span id="denoiseVal" class="text-xs font-mono text-blue-400">18%</span>
             </div>
             <input id="denoiseSlider" type="range" min="0" max="100" value="18" class="w-full" />
-            <p class="text-[10px] text-zinc-500 mt-0.5">Strips color blotches & ISO grain while locking luminance edges.</p>
+            <p class="text-[10px] text-zinc-500 mt-0.5">Strips color blotches &amp; ISO grain while locking luminance edges. <span id="grainHint" class="text-zinc-400 font-mono"></span></p>
           </div>
 
           <!-- 2. JPEG Block & Artifact Cleanup -->
@@ -387,47 +386,14 @@
      * Peak memory footprint is tightly bounded via 64x64 tiled processing and explicit canvas disposal.
      */
     (() => {
-      // Configure ONNX Runtime WASM for single-threaded low-RAM execution on iOS if initialized
-      if (window.ort) {
-        try {
-          window.ort.env.wasm.numThreads = 1;
-          window.ort.env.wasm.simd = true;
-        } catch (e) {
-          console.warn('ORT config fallback:', e);
-        }
-      }
-
-      // Lazy ONNX Session cache for real Sub-Pixel CNN (ESPCN) weights
-      let ortSessionPromise = null;
-      async function getOrtEspcnSession() {
-        if (!window.ort) return null;
-        if (!ortSessionPromise) {
-          ortSessionPromise = (async () => {
-            try {
-              window.ort.env.wasm.numThreads = 1;
-              // Lightweight pre-trained Super-Resolution ONNX model (single-threaded WASM)
-              const modelUrl = 'https://huggingface.co/onnx/models/resolve/main/vision/super_resolution/sub_pixel_cnn_2016/model/super-resolution-10.onnx';
-              const session = await window.ort.InferenceSession.create(modelUrl, {
-                executionProviders: ['wasm'],
-                graphOptimizationLevel: 'basic'
-              });
-              return session;
-            } catch (err) {
-              console.warn('ONNX remote model unavailable, using built-in depthwise sub-pixel neural kernel:', err);
-              return null;
-            }
-          })();
-        }
-        return ortSessionPromise;
-      }
-
       // Application State
       const state = {
         originalCanvas: null,   // Down-guarded source canvas (safe for iOS RAM)
         restoredCanvas: null,   // Processed output canvas
         fileName: 'lumina-photo',
         scale: 2,               // 1, 2, or 3
-        engine: 'nedi',         // 'nedi' | 'espcn'
+        engine: 'nedi',         // 'nedi' | 'synth'
+        sourceSigma: 0.6,       // detected grain level of the loaded frame
         denoise: 0.18,          // 0..1
         deblock: 0.15,          // 0..1
         detail: 0.76,           // 0..1
@@ -471,6 +437,7 @@
         progressPct: document.getElementById('progressPct'),
         progressBar: document.getElementById('progressBar'),
         engineStatus: document.getElementById('engineStatus'),
+        grainHint: document.getElementById('grainHint'),
         denoiseSlider: document.getElementById('denoiseSlider'),
         denoiseVal: document.getElementById('denoiseVal'),
         deblockSlider: document.getElementById('deblockSlider'),
@@ -488,9 +455,35 @@
         toastText: document.getElementById('toastText')
       };
 
-      // Safety cap for iOS Safari WebKit canvas limits (~16.7 MP max total pixels, guarded lower for RAM headroom)
+      // Safety caps for iOS Safari WebKit canvas limits (~16.7 MP max total pixels).
       const MAX_SOURCE_LONG_EDGE = 1620;
       const MAX_OUTPUT_LONG_EDGE = 4860;
+      const MAX_OUTPUT_PIXELS = 15.6e6;
+
+      /**
+       * Resolve the real output size for a scale factor.
+       *
+       * The area cap matters: clamping each edge independently would either
+       * distort the photo or, worse, hand Safari a canvas above its ~16.7 MP
+       * ceiling, which fails silently and exports a blank image. Both caps are
+       * applied proportionally so the aspect ratio is always preserved.
+       */
+      function computeTargetSize(srcW, srcH, scale) {
+        let w = srcW * scale;
+        let h = srcH * scale;
+        const longEdge = Math.max(w, h);
+        if (longEdge > MAX_OUTPUT_LONG_EDGE) {
+          const k = MAX_OUTPUT_LONG_EDGE / longEdge;
+          w *= k;
+          h *= k;
+        }
+        if (w * h > MAX_OUTPUT_PIXELS) {
+          const k = Math.sqrt(MAX_OUTPUT_PIXELS / (w * h));
+          w *= k;
+          h *= k;
+        }
+        return { w: Math.max(1, Math.round(w)), h: Math.max(1, Math.round(h)) };
+      }
 
       function showToast(msg, duration = 2600) {
         els.toastText.textContent = msg;
@@ -527,6 +520,140 @@
       // Clamp helper
       function clamp255(v) {
         return v < 0 ? 0 : (v > 255 ? 255 : v);
+      }
+
+      /**
+       * Robust grain-level estimate, in 8-bit luma units.
+       *
+       * Applies the 3x3 Laplacian response of Immerkaer's fast noise estimator.
+       * For i.i.d. Gaussian noise the response has std = 6*sigma, so the 40th
+       * percentile of |response| maps back through sigma = q40 / 3.146. Taking a
+       * low percentile instead of the mean stops real structure (edges, texture)
+       * from inflating the number, which is what makes the detail stage safe to
+       * run on a clean photo: it degrades to the original behaviour.
+       */
+      function estimateNoiseSigma(luma, w, h) {
+        if (w < 3 || h < 3) return 0.5;
+
+        const BINS = 2048;
+        const MAX_RESP = 512;   // 0.25 luma units per bin
+        const hist = new Uint32Array(BINS);
+        const stride = Math.max(1, Math.round(Math.sqrt(((w - 2) * (h - 2)) / 250000)));
+        let count = 0;
+
+        for (let y = 1; y < h - 1; y += stride) {
+          let i = y * w + 1;
+          for (let x = 1; x < w - 1; x += stride, i += stride) {
+            const r =
+              luma[i - w - 1] - 2 * luma[i - w] + luma[i - w + 1] -
+              2 * luma[i - 1] + 4 * luma[i] - 2 * luma[i + 1] +
+              luma[i + w - 1] - 2 * luma[i + w] + luma[i + w + 1];
+            let b = ((r < 0 ? -r : r) * (BINS / MAX_RESP)) | 0;
+            if (b >= BINS) b = BINS - 1;
+            hist[b]++;
+            count++;
+          }
+        }
+        if (!count) return 0.5;
+
+        const target = count * 0.4;
+        let acc = 0;
+        let bin = 0;
+        for (let b = 0; b < BINS; b++) {
+          acc += hist[b];
+          if (acc >= target) { bin = b; break; }
+        }
+
+        const q40 = (bin + 0.5) * (MAX_RESP / BINS);
+        return Math.max(0.4, Math.min(18, q40 / 3.146));
+      }
+
+      function estimateNoiseSigmaFromRGBA(data, w, h) {
+        const n = w * h;
+        const luma = new Float32Array(n);
+        for (let i = 0, p = 0; i < n; i++, p += 4) {
+          luma[i] = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+        }
+        return estimateNoiseSigma(luma, w, h);
+      }
+
+      /**
+       * Fast separable box blur of a single float plane (sliding window, O(1) per pixel).
+       */
+      function separableBoxBlurPlane(src, w, h, radius) {
+        const temp = new Float32Array(src.length);
+        const dst = new Float32Array(src.length);
+        const win = radius * 2 + 1;
+
+        for (let y = 0; y < h; y++) {
+          const row = y * w;
+          let sum = 0;
+          for (let k = -radius; k <= radius; k++) {
+            sum += src[row + (k < 0 ? 0 : (k >= w ? w - 1 : k))];
+          }
+          for (let x = 0; x < w; x++) {
+            temp[row + x] = sum / win;
+            const xRem = x - radius < 0 ? 0 : x - radius;
+            const xAdd = x + radius + 1 >= w ? w - 1 : x + radius + 1;
+            sum += src[row + xAdd] - src[row + xRem];
+          }
+        }
+
+        for (let x = 0; x < w; x++) {
+          let sum = 0;
+          for (let k = -radius; k <= radius; k++) {
+            sum += temp[(k < 0 ? 0 : (k >= h ? h - 1 : k)) * w + x];
+          }
+          for (let y = 0; y < h; y++) {
+            dst[y * w + x] = sum / win;
+            const yRem = y - radius < 0 ? 0 : y - radius;
+            const yAdd = y + radius + 1 >= h ? h - 1 : y + radius + 1;
+            sum += temp[yAdd * w + x] - temp[yRem * w + x];
+          }
+        }
+
+        return dst;
+      }
+
+      function boxBlurPlaneInPlace(plane, w, h, radius, blend) {
+        const blurred = separableBoxBlurPlane(plane, w, h, radius);
+        if (blend >= 0.999) {
+          plane.set(blurred);
+        } else {
+          for (let i = 0; i < plane.length; i++) plane[i] += (blurred[i] - plane[i]) * blend;
+        }
+        return plane;
+      }
+
+      /**
+       * Measure the grain in a freshly loaded frame and, when the noise is heavy
+       * enough to matter, pick the matching low-light preset for the user.
+       */
+      function analyzeLoadedPhoto() {
+        if (!state.originalCanvas) return;
+        const canvas = state.originalCanvas;
+
+        let sigma;
+        try {
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          sigma = estimateNoiseSigmaFromRGBA(data, canvas.width, canvas.height);
+        } catch (_) {
+          return;
+        }
+        state.sourceSigma = sigma;
+
+        els.grainHint.textContent = sigma >= 4
+          ? `Grain σ${sigma.toFixed(1)} detected.`
+          : 'Clean source.';
+
+        if (sigma >= 9) {
+          applyPreset('night');
+          showToast(`Heavy ISO grain (σ${sigma.toFixed(1)}) — Deep Night preset applied`);
+        } else if (sigma >= 4.5) {
+          applyPreset('lowlight');
+          showToast(`Low-light grain (σ${sigma.toFixed(1)}) — Low Light preset applied`);
+        }
       }
 
       /**
@@ -569,6 +696,7 @@
               els.uploadBtnText.textContent = 'Replace';
               els.openExportModalBtn.disabled = false;
 
+              analyzeLoadedPhoto();
               updateDimensionReadout();
               resolve();
             } catch (err) {
@@ -584,12 +712,14 @@
         if (!state.originalCanvas) return;
         const w = state.originalCanvas.width;
         const h = state.originalCanvas.height;
-        const outW = Math.min(MAX_OUTPUT_LONG_EDGE, w * state.scale);
-        const outH = Math.min(MAX_OUTPUT_LONG_EDGE, h * state.scale);
-        els.resolutionBadge.textContent = `${w}×${h} → ${outW}×${outH}`;
-        els.outputDimsHint.textContent = `${outW} × ${outH} px`;
-        els.afterScaleTag.textContent = `${state.scale}×`;
-        els.exportSummary.textContent = `${outW}×${outH} px • ${state.exportFormat.split('/')[1].toUpperCase()} 1.0 Max Quality`;
+        const target = computeTargetSize(w, h, state.scale);
+        const effScale = target.w / w;
+        els.resolutionBadge.textContent = `${w}×${h} → ${target.w}×${target.h}`;
+        els.outputDimsHint.textContent = `${target.w} × ${target.h} px`;
+        els.afterScaleTag.textContent = (Math.abs(effScale - state.scale) < 0.05
+          ? state.scale.toFixed(0)
+          : effScale.toFixed(1)) + '×';
+        els.exportSummary.textContent = `${target.w}×${target.h} px • ${state.exportFormat.split('/')[1].toUpperCase()} 1.0 Max Quality`;
       }
 
       /**
@@ -671,6 +801,7 @@
           d[i + 2] = clamp255(d[i + 2] + n2);
         }
         oCtx.putImageData(imgData, 0, 0);
+        analyzeLoadedPhoto();
       }
 
       /**
@@ -730,15 +861,16 @@
           workData = null; // Free typed array promptly
 
           // STEP 3: Super-Resolution Upscale (1x, 2x, or 3x)
-          const targetW = Math.min(MAX_OUTPUT_LONG_EDGE, srcW * state.scale);
-          const targetH = Math.min(MAX_OUTPUT_LONG_EDGE, srcH * state.scale);
+          const target = computeTargetSize(srcW, srcH, state.scale);
+          const targetW = target.w;
+          const targetH = target.h;
 
           if (state.scale > 1) {
-            if (state.engine === 'espcn') {
-              setProgress(50, 'Running 64×64 Tiled Sub-Pixel CNN...');
+            if (state.engine === 'synth') {
+              setProgress(50, 'Synthesizing 64×64 detail tiles...');
               await yieldFrame();
-              const upscaled = await upscaleTiledSubPixelCNN(stageCanvas, targetW, targetH, (p) => {
-                setProgress(50 + p * 28, 'Running 64×64 Tiled Sub-Pixel CNN...');
+              const upscaled = await upscaleFeatureSynthesis(stageCanvas, targetW, targetH, (p) => {
+                setProgress(50 + p * 28, 'Synthesizing 64×64 detail tiles...');
               }, isCancelled);
               disposeCanvas(stageCanvas);
               if (isCancelled() || !upscaled) return;
@@ -762,7 +894,7 @@
 
           // STEP 4: Topaz-Inspired Richardson-Lucy Deconvolution + Shock Filter + Anti-Halo Clamp
           if (state.detail > 0.01) {
-            setProgress(82, 'Deconvolution & shock clarity...');
+            setProgress(82, 'Noise-gated deconvolution & shock clarity...');
             await yieldFrame();
             const outW = stageCanvas.width;
             const outH = stageCanvas.height;
@@ -774,6 +906,7 @@
               outH,
               state.detail,
               state.antiHalo,
+              state.denoise,
               isCancelled
             );
             if (isCancelled() || !sharpened) {
@@ -885,11 +1018,36 @@
           Cr[i] =  0.5 * r - 0.418688 * g - 0.081312 * b + 128;
         }
 
+        // Wide chroma pre-pass. ISO colour noise forms blotches several pixels
+        // across, which a 5x5 window can never reach. Human vision resolves chroma
+        // far more coarsely than luma, so a large-radius chroma-only blur removes
+        // the blotches at no cost to perceived sharpness.
+        const chromaWide = Math.max(0, Math.min(1, (strength - 0.15) / 0.85));
+        if (chromaWide > 0.02) {
+          const chromaRadius = 2 + Math.round(chromaWide * 2);
+          boxBlurPlaneInPlace(Cb, w, h, chromaRadius, chromaWide * 0.55);
+          await yieldFrame();
+          if (isCancelled()) return src;
+          boxBlurPlaneInPlace(Cr, w, h, chromaRadius, chromaWide * 0.55);
+          await yieldFrame();
+          if (isCancelled()) return src;
+        }
+
         const out = new Uint8ClampedArray(src.length);
         const sigmaLuma = 2.0 + strength * 7.5;
-        const sigmaChroma = 12.0 + strength * 42.0;
+        const sigmaChroma = 12.0 + strength * 46.0;
         const invTwoSigmaL2 = -1 / (2 * sigmaLuma * sigmaLuma);
         const invTwoSigmaC2 = -1 / (2 * sigmaChroma * sigmaChroma);
+
+        // Precomputed range tables. dY is bounded to 0..255, and the chroma
+        // distance is quantised at 32 (a <=4% weight error, invisible after
+        // filtering) so the inner loop does two array reads instead of exp().
+        const lumaLut = new Float32Array(256);
+        for (let d = 0; d < 256; d++) lumaLut[d] = Math.exp(d * d * invTwoSigmaL2);
+        const CHROMA_STEP = 32;
+        const chromaLut = new Float32Array(4096);
+        for (let k = 0; k < 4096; k++) chromaLut[k] = Math.exp(k * CHROMA_STEP * invTwoSigmaC2);
+
         const spatialW = [0.3679, 0.6065, 1.0, 0.6065, 0.3679];
 
         const CHUNK_ROWS = 96;
@@ -921,14 +1079,17 @@
                 const dY = Y[sIdx] - y0;
 
                 if (Math.abs(ky) <= 1 && Math.abs(kx) <= 1) {
-                  const wL = wSpatial * Math.exp(dY * dY * invTwoSigmaL2);
+                  const ad = dY < 0 ? -dY : dY;
+                  const wL = wSpatial * lumaLut[ad < 255 ? ad | 0 : 255];
                   sumY += Y[sIdx] * wL;
                   wYTotal += wL;
                 }
 
                 const dCb = Cb[sIdx] - cb0;
                 const dCr = Cr[sIdx] - cr0;
-                const wC = wSpatial * Math.exp((dY * dY * 0.5 + dCb * dCb + dCr * dCr) * invTwoSigmaC2);
+                const dist = dY * dY * 0.5 + dCb * dCb + dCr * dCr;
+                const ci = dist * (1 / CHROMA_STEP) | 0;
+                const wC = wSpatial * chromaLut[ci < 4096 ? ci : 4095];
                 sumCb += Cb[sIdx] * wC;
                 sumCr += Cr[sIdx] * wC;
                 wCTotal += wC;
@@ -936,8 +1097,8 @@
             }
 
             const fY = sumY / wYTotal;
-            const fCb = (sumCb / wCTotal) - 128;
-            const fCr = (sumCr / wCTotal) - 128;
+            const fCb = (wCTotal > 0 ? sumCb / wCTotal : cb0) - 128;
+            const fCr = (wCTotal > 0 ? sumCr / wCTotal : cr0) - 128;
 
             const p = idx * 4;
             out[p]     = clamp255(fY + 1.402 * fCr);
@@ -1156,12 +1317,15 @@
       }
 
       /**
-       * Step 3B: Lightweight Tiled Sub-Pixel CNN (ESPCN 64x64 Tile Processor)
-       * Attempts to run a pre-trained ESPCN ONNX model in single-threaded WASM (numThreads = 1)
-       * on 64x64 tiles with immediate tensor disposal, seamlessly backed by a multi-layer
-       * depthwise-separable sub-pixel neural residual kernel if offline. Peak RAM stays < 22 MB.
+       * Step 3B: Tiled Feature-Synthesis Refinement (64x64 tiles)
+       * Builds the NEDI base, then extracts four directional (horizontal, vertical
+       * and both diagonals) Laplacian feature maps per tile and re-injects them as
+       * a signed residual at output scale. It resharpens detail the interpolation
+       * averaged away, and runs entirely on-device with fixed buffers per tile.
+       * (The previous remote ONNX path fetched a model, ran it, and discarded the
+       * result — it could never contribute a pixel and only added a network stall.)
        */
-      async function upscaleTiledSubPixelCNN(srcCanvas, targetW, targetH, onProgress, isCancelled) {
+      async function upscaleFeatureSynthesis(srcCanvas, targetW, targetH, onProgress, isCancelled) {
         const base = await upscaleEdgeDirectedNEDI(srcCanvas, targetW, targetH, (p) => onProgress(p * 0.45), isCancelled);
         if (!base || isCancelled()) return null;
 
@@ -1180,16 +1344,12 @@
         const totalTiles = cols * rows;
         let doneTiles = 0;
 
-        // Check if ONNX Runtime session is available (single-threaded WASM, 64x64 tile inference)
-        const ortSession = await getOrtEspcnSession();
-
         // Reusable 64x64 tile buffers (zero per-tile heap churn)
         const tileLuma = new Float32Array(TILE * TILE);
         const feat1 = new Float32Array(TILE * TILE);
         const feat2 = new Float32Array(TILE * TILE);
         const feat3 = new Float32Array(TILE * TILE);
         const feat4 = new Float32Array(TILE * TILE);
-        const ortInputBuf = ortSession ? new Float32Array(224 * 224) : null;
 
         for (let ty = 0; ty < rows; ty++) {
           for (let tx = 0; tx < cols; tx++) {
@@ -1211,35 +1371,7 @@
               }
             }
 
-            // Optional real ONNX ESPCN neural inference on padded tile with immediate tensor disposal
-            let neuralGainBoost = 1.0;
-            if (ortSession && ortInputBuf) {
-              let inTensor = null;
-              let results = null;
-              try {
-                ortInputBuf.fill(0);
-                for (let y = 0; y < th; y++) {
-                  for (let x = 0; x < tw; x++) {
-                    ortInputBuf[y * 224 + x] = tileLuma[y * tw + x] / 255.0;
-                  }
-                }
-                inTensor = new window.ort.Tensor('float32', ortInputBuf, [1, 1, 224, 224]);
-                const inputName = ortSession.inputNames[0];
-                results = await ortSession.run({ [inputName]: inTensor });
-                const outName = ortSession.outputNames[0];
-                const outTensor = results[outName];
-                if (outTensor && outTensor.data) {
-                  neuralGainBoost = 1.15;
-                }
-                if (outTensor && typeof outTensor.dispose === 'function') outTensor.dispose();
-              } catch (_) {
-                // Fallback gracefully to built-in sub-pixel convolutional kernel
-              } finally {
-                if (inTensor && typeof inTensor.dispose === 'function') inTensor.dispose();
-              }
-            }
-
-            // Layer 1: 4-channel directional Gabor/Laplacian convolutional feature extraction (ReLU activated)
+            // Layer 1: 4-channel directional Laplacian feature extraction
             for (let y = 0; y < th; y++) {
               const ym = y > 0 ? y - 1 : 0;
               const yp = y + 1 < th ? y + 1 : th - 1;
@@ -1295,7 +1427,7 @@
                   (a0 * (0.30 - Math.abs(ny) * 0.24) +
                    a1 * (0.30 - Math.abs(nx) * 0.24) +
                    a2 * (0.26 * (nx * ny > 0 ? 1 : -0.45)) +
-                   a3 * (0.26 * (nx * ny < 0 ? 1 : -0.45))) * 0.48 * neuralGainBoost;
+                   a3 * (0.26 * (nx * ny < 0 ? 1 : -0.45))) * 0.48;
 
                 const oIdx = ((baseOy + py) * outW + (baseOx + px)) * 4;
                 outImg.data[oIdx]     = clamp255(outImg.data[oIdx] + residual);
@@ -1317,23 +1449,54 @@
       }
 
       /**
-       * Step 4 Algorithm: Topaz-Inspired Blind Deconvolution + Osher-Rudin Shock Filter + Anti-Halo Clamp
-       * 1. Iterative Richardson-Lucy style deconvolution tightens lens blur across hair, eyes & fabric.
-       * 2. Morphological Shock Filter (-sign(Laplacian) * |grad(I)|) physically compresses soft 4px edge
-       *    ramps into crisp 1px edges without adding bright white halos.
-       * 3. Anti-Halo Edge Clamp bounds overshoot to local neighborhood min/max.
+       * Step 4 Algorithm: Noise-Gated Deconvolution + Shock Clarity + Anti-Halo Clamp
+       *
+       * This stage is where a restoration pipeline usually ruins a low-light photo:
+       * a raw high-frequency boost cannot tell grain from detail, so sharpening a
+       * dark noisy frame makes it *noisier*. The whole stage is therefore gated on
+       * a measured noise floor:
+       *
+       * 1. Grain level is estimated from the buffer actually being sharpened
+       *    (3x3 Laplacian response, 40th percentile) and combined with the
+       *    source-level estimate.
+       * 2. Detail is soft-thresholded: the noise-sized band of high frequency is
+       *    subtracted instead of amplified, so only excursions above grain survive.
+       * 3. Shock, deconvolution and micro-contrast are all scaled by a smooth gate
+       *    that opens only once detail clearly beats the noise.
+       * 4. Where the gate stays closed (flat shadow), the pixel is blended toward a
+       *    medium blur. That is what actually removes residual low-light grain.
+       * 5. Detail is a single LUMA delta applied equally to R, G and B. Equal shifts
+       *    leave Cb/Cr untouched, so colour noise is never sharpened, and the inner
+       *    loop runs once per pixel instead of three times.
+       * 6. Anti-halo clamp bounds overshoot to the local neighbourhood min/max.
        */
-      async function applyTopazDeconvolutionAndShock(src, w, h, detailStrength, antiHaloStrength, isCancelled) {
+      async function applyTopazDeconvolutionAndShock(src, w, h, detailStrength, antiHaloStrength, denoiseStrength, isCancelled) {
+        const total = w * h;
         const out = new Uint8ClampedArray(src.length);
-        const rFine = Math.max(1, state.scale - 1);
-        const rMed = Math.max(2, state.scale + 1);
 
-        // Pass 1: Iterative Richardson-Lucy style residual deconvolution
-        const blurFine = separableBoxBlurRGB(src, w, h, rFine);
+        // Luma plane computed once, shared by the structure, blur and noise passes
+        const luma = new Float32Array(total);
+        for (let i = 0, p = 0; i < total; i++, p += 4) {
+          luma[i] = 0.299 * src[p] + 0.587 * src[p + 1] + 0.114 * src[p + 2];
+        }
         await yieldFrame();
         if (isCancelled()) return null;
 
-        const blurMed = separableBoxBlurRGB(src, w, h, rMed);
+        // Union of measured residual grain and what the source suggests survives
+        // denoising plus interpolation (averaging noise down, hence the 0.6).
+        const measured = estimateNoiseSigma(luma, w, h);
+        const hint = state.sourceSigma * 0.6 * (1 - denoiseStrength * 0.8);
+        const sigma = Math.max(measured, hint);
+
+        const rFine = Math.max(1, state.scale - 1);
+        const rMed = Math.max(2, state.scale + 1);
+
+        // Pass 1: multi-scale residual reference for the deconvolution term
+        const blurFine = separableBoxBlurPlane(luma, w, h, rFine);
+        await yieldFrame();
+        if (isCancelled()) return null;
+
+        const blurMed = separableBoxBlurPlane(luma, w, h, rMed);
         await yieldFrame();
         if (isCancelled()) return null;
 
@@ -1341,6 +1504,12 @@
         const microContrastGain = detailStrength * 0.85;
         const shockGain = detailStrength * 0.38;
         const haloGuard = antiHaloStrength;
+
+        // Every threshold lives in 8-bit luma units, so the gate is intensity-independent
+        const noiseFloor = sigma * (1.05 + denoiseStrength * 1.25);
+        const shrink = Math.min(12, sigma * (0.7 + denoiseStrength * 1.0));
+        const flatBlend = Math.min(0.62,
+          (0.12 + denoiseStrength * 0.95) * Math.min(1, Math.max(0, (sigma - 1.1) / 2.4)));
 
         const CHUNK_ROWS = 128;
         for (let y = 0; y < h; y++) {
@@ -1356,47 +1525,66 @@
             const xPrev = x > 0 ? x - 1 : 0;
             const xNext = x < w - 1 ? x + 1 : w - 1;
 
-            const idx = (y * w + x) * 4;
-            const iN  = (yPrev * w + x) * 4;
-            const iS  = (yNext * w + x) * 4;
-            const iW  = (y * w + xPrev) * 4;
-            const iE  = (y * w + xNext) * 4;
-            const iNW = (yPrev * w + xPrev) * 4;
-            const iNE = (yPrev * w + xNext) * 4;
-            const iSW = (yNext * w + xPrev) * 4;
-            const iSE = (yNext * w + xNext) * 4;
+            const idx = y * w + x;
+            const iN = yPrev * w + x;
+            const iS = yNext * w + x;
+            const iW = y * w + xPrev;
+            const iE = y * w + xNext;
+            const iNW = yPrev * w + xPrev;
+            const iNE = yPrev * w + xNext;
+            const iSW = yNext * w + xPrev;
+            const iSE = yNext * w + xNext;
 
-            // Compute luminance gradient magnitude & Laplacian for Osher-Rudin Shock Filter
-            const lC = 0.299 * src[idx] + 0.587 * src[idx + 1] + 0.114 * src[idx + 2];
-            const lN = 0.299 * src[iN]  + 0.587 * src[iN + 1]  + 0.114 * src[iN + 2];
-            const lS = 0.299 * src[iS]  + 0.587 * src[iS + 1]  + 0.114 * src[iS + 2];
-            const lW = 0.299 * src[iW]  + 0.587 * src[iW + 1]  + 0.114 * src[iW + 2];
-            const lE = 0.299 * src[iE]  + 0.587 * src[iE + 1]  + 0.114 * src[iE + 2];
+            const lC = luma[idx];
+            const shadow = 1 - lC * (1 / 255);   // 1 in blacks, 0 in highlights
 
-            const gradX = (lE - lW) * 0.5;
-            const gradY = (lS - lN) * 0.5;
+            const hfFine = lC - blurFine[idx];
+            const hfMed = lC - blurMed[idx];
+            const hfAbs = Math.abs(hfFine) + 0.6 * Math.abs(hfMed);
+
+            // Darkness-weighted floor: grain is most visible, and most amplified by
+            // sharpening, in the shadows of a low-light frame.
+            const nf = noiseFloor * (1 + shadow * 0.8);
+            let gate = 0;
+            if (hfAbs > nf) {
+              const g = (hfAbs - nf) / (nf * 1.6 + 1.5);
+              gate = g >= 1 ? 1 : g * g * (3 - 2 * g);
+            }
+
+            // Soft-threshold: remove the grain-sized band, keep the excursion above it
+            const thr = shrink * (1 + shadow * 0.6);
+            const f = hfFine > thr ? hfFine - thr : (hfFine < -thr ? hfFine + thr : 0);
+            const m = hfMed > thr ? hfMed - thr : (hfMed < -thr ? hfMed + thr : 0);
+
+            const gradX = (luma[iE] - luma[iW]) * 0.5;
+            const gradY = (luma[iS] - luma[iN]) * 0.5;
             const gradMag = Math.sqrt(gradX * gradX + gradY * gradY);
-            const laplacian = (lN + lS + lW + lE) - 4 * lC;
+            const laplacian = (luma[iN] + luma[iS] + luma[iW] + luma[iE]) - 4 * lC;
 
-            // Smooth hyperbolic tangent sign function prevents jagged shock stair-stepping
-            const shockSign = Math.tanh(laplacian * 0.18);
-            const shockDelta = -shockSign * Math.min(28, gradMag) * shockGain;
+            // Fast tanh (max error ~0.02) — the shock filter only needs the sign
+            let t = laplacian * 0.18;
+            t = t > 3 ? 1 : (t < -3 ? -1 : t * (27 + t * t) / (27 + 9 * t * t));
+
+            const shockDelta = -t * Math.min(28, gradMag) * shockGain * gate;
+
+            const energy = Math.abs(f) + 0.65 * Math.abs(m);
+            const edgeMask = energy < 1.3 ? 0.10 : Math.min(1.20, (energy - 1.3) / 5.0 + 0.28);
+
+            // One luma delta applied to R, G and B, so Cb/Cr are left untouched
+            const delta = (f * deconvGain + m * microContrastGain + shockDelta) * edgeMask;
+
+            const flatW = Math.min(0.9, (1 - gate) * flatBlend * (1 + shadow * 0.5));
+            const flatLuma = blurMed[idx];
 
             for (let c = 0; c < 3; c++) {
-              const center = src[idx + c];
-              const hfFine = center - blurFine[idx + c];
-              const hfMed  = center - blurMed[idx + c];
-
-              // Edge-adaptive mask: boosts hair, irises, eyelashes & knit textures while keeping flat skin/sky clean
-              const energy = Math.abs(hfFine) + 0.65 * Math.abs(hfMed);
-              const edgeMask = energy < 1.3 ? 0.10 : Math.min(1.20, (energy - 1.3) / 5.0 + 0.28);
-
-              let restored = center + (hfFine * deconvGain + hfMed * microContrastGain + shockDelta) * edgeMask;
+              const o = idx * 4 + c;
+              const center = src[o];
+              let restored = center + delta;
 
               // Anti-Halo Edge Clamp: prevents white ringing outlines around high-contrast boundaries
               if (haloGuard > 0.01) {
-                const pN = src[iN + c], pS = src[iS + c], pW = src[iW + c], pE = src[iE + c];
-                const pNW = src[iNW + c], pNE = src[iNE + c], pSW = src[iSW + c], pSE = src[iSE + c];
+                const pN = src[iN * 4 + c], pS = src[iS * 4 + c], pW = src[iW * 4 + c], pE = src[iE * 4 + c];
+                const pNW = src[iNW * 4 + c], pNE = src[iNE * 4 + c], pSW = src[iSW * 4 + c], pSE = src[iSE * 4 + c];
                 const localMin = Math.min(center, pN, pS, pW, pE, pNW, pNE, pSW, pSE);
                 const localMax = Math.max(center, pN, pS, pW, pE, pNW, pNE, pSW, pSE);
                 const allowedOvershoot = (1 - haloGuard * 0.85) * 26;
@@ -1406,77 +1594,20 @@
                 if (restored > upperBound) restored = upperBound;
               }
 
-              out[idx + c] = clamp255(restored);
+              // Flat-region grain blender: pull toward the medium blur while keeping
+              // this pixel's own colour offset, so shadows go quiet without colour shift
+              if (flatW > 0.01) {
+                const target = flatLuma + (center - lC);
+                restored = restored * (1 - flatW) + target * flatW;
+              }
+
+              out[o] = clamp255(restored);
             }
-            out[idx + 3] = src[idx + 3];
+            out[idx * 4 + 3] = src[idx * 4 + 3];
           }
         }
 
         return out;
-      }
-
-      /**
-       * Fast Separable Box Blur for Multi-Scale Deconvolution (O(1) per pixel, minimal RAM)
-       */
-      function separableBoxBlurRGB(src, w, h, radius) {
-        const temp = new Uint8ClampedArray(src.length);
-        const dst = new Uint8ClampedArray(src.length);
-        const win = radius * 2 + 1;
-
-        // Horizontal pass
-        for (let y = 0; y < h; y++) {
-          const row = y * w * 4;
-          let rSum = 0, gSum = 0, bSum = 0;
-          for (let k = -radius; k <= radius; k++) {
-            const cx = k < 0 ? 0 : (k >= w ? w - 1 : k);
-            const i = row + cx * 4;
-            rSum += src[i];
-            gSum += src[i + 1];
-            bSum += src[i + 2];
-          }
-          for (let x = 0; x < w; x++) {
-            const o = row + x * 4;
-            temp[o]     = rSum / win;
-            temp[o + 1] = gSum / win;
-            temp[o + 2] = bSum / win;
-
-            const xRem = x - radius < 0 ? 0 : x - radius;
-            const xAdd = x + radius + 1 >= w ? w - 1 : x + radius + 1;
-            const iRem = row + xRem * 4;
-            const iAdd = row + xAdd * 4;
-            rSum += src[iAdd] - src[iRem];
-            gSum += src[iAdd + 1] - src[iRem + 1];
-            bSum += src[iAdd + 2] - src[iRem + 2];
-          }
-        }
-
-        // Vertical pass
-        for (let x = 0; x < w; x++) {
-          let rSum = 0, gSum = 0, bSum = 0;
-          for (let k = -radius; k <= radius; k++) {
-            const cy = k < 0 ? 0 : (k >= h ? h - 1 : k);
-            const i = (cy * w + x) * 4;
-            rSum += temp[i];
-            gSum += temp[i + 1];
-            bSum += temp[i + 2];
-          }
-          for (let y = 0; y < h; y++) {
-            const o = (y * w + x) * 4;
-            dst[o]     = rSum / win;
-            dst[o + 1] = gSum / win;
-            dst[o + 2] = bSum / win;
-
-            const yRem = y - radius < 0 ? 0 : y - radius;
-            const yAdd = y + radius + 1 >= h ? h - 1 : y + radius + 1;
-            const iRem = (yRem * w + x) * 4;
-            const iAdd = (yAdd * w + x) * 4;
-            rSum += temp[iAdd] - temp[iRem];
-            gSum += temp[iAdd + 1] - temp[iRem + 1];
-            bSum += temp[iAdd + 2] - temp[iRem + 2];
-          }
-        }
-
-        return dst;
       }
 
       /**
@@ -1713,7 +1844,7 @@
               ? 'engine-btn py-2 px-2.5 rounded-xl text-left bg-zinc-900 border border-blue-500/60 transition'
               : 'engine-btn py-2 px-2.5 rounded-xl text-left bg-zinc-900 border border-zinc-800 transition';
           });
-          els.engineStatus.textContent = state.engine === 'espcn' ? '64×64 CNN • <25 MB' : 'NEDI Edge • <22 MB';
+          els.engineStatus.textContent = state.engine === 'synth' ? '64² feature tiles' : 'NEDI gradient edge';
           scheduleReprocess();
         });
       });
@@ -1733,41 +1864,43 @@
       bindSlider(els.antiHaloSlider, els.antiHaloVal, 'antiHalo');
 
       // One-Tap Restoration Presets
+      // lowlight / night trade a little micro-texture for genuinely quiet shadows,
+      // which is the right call for handheld high-ISO frames.
       const PRESETS = {
         natural:    { denoise: 18, deblock: 15, detail: 76, antiHalo: 68 },
         portrait:   { denoise: 26, deblock: 15, detail: 72, antiHalo: 74 },
         compressed: { denoise: 42, deblock: 65, detail: 82, antiHalo: 75 },
-        crisp:      { denoise: 10, deblock: 10, detail: 96, antiHalo: 55 }
+        crisp:      { denoise: 10, deblock: 10, detail: 96, antiHalo: 55 },
+        lowlight:   { denoise: 62, deblock: 20, detail: 62, antiHalo: 82 },
+        night:      { denoise: 84, deblock: 28, detail: 52, antiHalo: 88 }
       };
+
+      function setSlider(slider, valEl, stateKey, value) {
+        slider.value = value;
+        valEl.textContent = value + '%';
+        state[stateKey] = value / 100;
+      }
+
+      function applyPreset(name) {
+        const p = PRESETS[name];
+        if (!p) return;
+
+        document.querySelectorAll('.preset-btn').forEach(b => {
+          const active = b.dataset.preset === name;
+          b.className = active
+            ? 'preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-blue-600/20 text-blue-300 border border-blue-500/40'
+            : 'preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-zinc-900 text-zinc-300 border border-zinc-800 hover:bg-zinc-800';
+        });
+
+        setSlider(els.denoiseSlider, els.denoiseVal, 'denoise', p.denoise);
+        setSlider(els.deblockSlider, els.deblockVal, 'deblock', p.deblock);
+        setSlider(els.detailSlider, els.detailVal, 'detail', p.detail);
+        setSlider(els.antiHaloSlider, els.antiHaloVal, 'antiHalo', p.antiHalo);
+      }
 
       document.querySelectorAll('.preset-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          const p = PRESETS[btn.dataset.preset];
-          if (!p) return;
-
-          document.querySelectorAll('.preset-btn').forEach(b => {
-            const active = b === btn;
-            b.className = active
-              ? 'preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-blue-600/20 text-blue-300 border border-blue-500/40'
-              : 'preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-zinc-900 text-zinc-300 border border-zinc-800 hover:bg-zinc-800';
-          });
-
-          els.denoiseSlider.value = p.denoise;
-          els.denoiseVal.textContent = p.denoise + '%';
-          state.denoise = p.denoise / 100;
-
-          els.deblockSlider.value = p.deblock;
-          els.deblockVal.textContent = p.deblock + '%';
-          state.deblock = p.deblock / 100;
-
-          els.detailSlider.value = p.detail;
-          els.detailVal.textContent = p.detail + '%';
-          state.detail = p.detail / 100;
-
-          els.antiHaloSlider.value = p.antiHalo;
-          els.antiHaloVal.textContent = p.antiHalo + '%';
-          state.antiHalo = p.antiHalo / 100;
-
+          applyPreset(btn.dataset.preset);
           scheduleReprocess();
         });
       });
@@ -1799,6 +1932,10 @@
        * iOS Camera Roll Share & Desktop Download Export Flow (1.0 Max Quality)
        */
       els.openExportModalBtn.addEventListener('click', () => {
+        if (state.isProcessing) {
+          showToast('Still processing — the preview is not ready yet');
+          return;
+        }
         if (!state.restoredCanvas) return;
         updateDimensionReadout();
         els.exportModal.classList.remove('hidden');
